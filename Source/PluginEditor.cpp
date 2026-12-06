@@ -1,0 +1,337 @@
+#include "PluginEditor.h"
+#include "Theme.h"
+
+namespace
+{
+    const char* solfege[] = { "Do", "Do#", "Re", "Re#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si" };
+
+    void styleLabel (juce::Label& l, const juce::String& text, float size = 13.0f, juce::Colour c = Theme::textDim)
+    {
+        l.setText (text, juce::dontSendNotification);
+        l.setFont (juce::FontOptions (size));
+        l.setColour (juce::Label::textColourId, c);
+    }
+
+    void styleSlider (juce::Slider& s)
+    {
+        s.setSliderStyle (juce::Slider::LinearHorizontal);
+        s.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        s.setColour (juce::Slider::thumbColourId, Theme::accent1);
+        s.setColour (juce::Slider::trackColourId, Theme::accent1.withAlpha (0.5f));
+        s.setColour (juce::Slider::backgroundColourId, Theme::panel.brighter (0.2f));
+    }
+}
+
+// ================= RhythmPad =================
+int RhythmPad::cellAt (int x) const { return juce::jlimit (0, 15, x * 16 / juce::jmax (1, getWidth())); }
+
+void RhythmPad::paint (juce::Graphics& g)
+{
+    const auto r = proc.getRhythm();
+    const float cw = getWidth() / 16.0f;
+    for (int i = 0; i < 16; ++i)
+    {
+        auto cell = juce::Rectangle<float> (i * cw, 0.0f, cw, (float) getHeight()).reduced (2.0f);
+        const bool beat = i % 4 == 0;
+        g.setColour (r[(size_t) i] ? Theme::accentBoth : (beat ? Theme::panel.brighter (0.25f) : Theme::panel.brighter (0.1f)));
+        g.fillRoundedRectangle (cell, 4.0f);
+        if (beat)
+        {
+            g.setColour (Theme::textDim);
+            g.setFont (juce::FontOptions (10.0f));
+            g.drawText (juce::String (i / 4 + 1), cell.reduced (3.0f), juce::Justification::topLeft);
+        }
+    }
+}
+
+void RhythmPad::mouseDown (const juce::MouseEvent& e)
+{
+    auto r = proc.getRhythm();
+    lastCell = cellAt (e.x);
+    paintValue = ! r[(size_t) lastCell];
+    r[(size_t) lastCell] = paintValue;
+    proc.setRhythm (r);
+    repaint();
+}
+
+void RhythmPad::mouseDrag (const juce::MouseEvent& e)
+{
+    const int c = cellAt (e.x);
+    if (c == lastCell) return;
+    lastCell = c;
+    auto r = proc.getRhythm();
+    r[(size_t) c] = paintValue;
+    proc.setRhythm (r);
+    repaint();
+}
+
+// ================= DragZone =================
+void DragZone::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat().reduced (2.0f);
+    g.setColour (hover ? Theme::accentRoot.withAlpha (0.35f) : Theme::accentRoot.withAlpha (0.2f));
+    g.fillRoundedRectangle (r, 8.0f);
+    g.setColour (Theme::accentRoot);
+    const float dash[] = { 6.0f, 4.0f };
+    juce::Path p;
+    p.addRoundedRectangle (r, 8.0f);
+    juce::Path dashed;
+    juce::PathStrokeType (1.5f).createDashedStroke (dashed, p, dash, 2);
+    g.fillPath (dashed);
+    g.setColour (Theme::text);
+    g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
+    g.drawText ("Arrastra desde aqui a FL Studio (MIDI)", getLocalBounds(), juce::Justification::centred);
+}
+
+void DragZone::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragging || e.getDistanceFromDragStart() < 6) return;
+    const auto file = proc.exportMidiToTempFile();
+    if (! file.existsAsFile()) return;
+    dragging = true;
+    juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this,
+                                                                [safe = juce::Component::SafePointer<DragZone> (this)]
+                                                                { if (safe) { safe->dragging = false; safe->repaint(); } });
+}
+
+// ================= Editor =================
+EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
+    : AudioProcessorEditor (&p), proc (p), rhythmPad (p), roll (p), dragZone (p)
+{
+    // ---- Escalas ----
+    styleLabel (rootLabel, "Nota base (tonica)");
+    styleLabel (scale1Label, "Escala 1  (azul)", 13.0f, Theme::accent1);
+    styleLabel (scale2Label, "Escala 2  (naranja, opcional)", 13.0f, Theme::accent2);
+    styleLabel (notesLabel, "", 14.0f, Theme::text);
+    styleLabel (feeling1, "", 12.0f);
+    styleLabel (feeling2, "", 12.0f);
+
+    for (int i = 0; i < 12; ++i) rootBox.addItem (Scales::noteName (i), i + 1);
+    scale2Box.addItem ("Ninguna", 1);
+    for (int i = 0; i < (int) Scales::all().size(); ++i)
+    {
+        scale1Box.addItem (Scales::all()[(size_t) i].name, i + 1);
+        scale2Box.addItem (Scales::all()[(size_t) i].name, i + 2);
+    }
+    rootAtt   = std::make_unique<ComboAttach> (proc.params, "root", rootBox);
+    scale1Att = std::make_unique<ComboAttach> (proc.params, "scale1", scale1Box);
+    scale2Att = std::make_unique<ComboAttach> (proc.params, "scale2", scale2Box);
+
+    for (auto* c : { &rootLabel, &scale1Label, &scale2Label, &notesLabel, &feeling1, &feeling2 }) addAndMakeVisible (c);
+    for (auto* c : { &rootBox, &scale1Box, &scale2Box }) addAndMakeVisible (c);
+
+    // ---- Generador ----
+    generateButton.setColour (juce::TextButton::buttonColourId, Theme::accentRoot.darker (0.2f));
+    generateButton.onClick = [this] { proc.generateVariations(); };
+    addAndMakeVisible (generateButton);
+
+    for (int i = 0; i < EscalaLabProcessor::numVariations; ++i)
+    {
+        auto& b = variationButtons[(size_t) i];
+        b.setButtonText ("Variacion " + juce::String (i + 1));
+        b.setClickingTogglesState (false);
+        b.setColour (juce::TextButton::buttonOnColourId, Theme::accentBoth.darker (0.3f));
+        b.onClick = [this, i] { proc.selectVariation (i); };
+        addAndMakeVisible (b);
+    }
+
+    playButton.setClickingTogglesState (true);
+    playButton.setColour (juce::TextButton::buttonOnColourId, Theme::playhead.darker (0.4f));
+    playButton.onClick = [this] { proc.setPreviewing (playButton.getToggleState()); };
+    clearButton.onClick = [this] { proc.clearPattern(); };
+    saveButton.onClick = [this] { saveMidi(); };
+    for (auto* b : { &playButton, &clearButton, &saveButton }) addAndMakeVisible (b);
+
+    styleLabel (barsLabel, "Compases");
+    styleLabel (octaveLabel, "Octava");
+    styleLabel (densityLabel, "Notas: pocas / muchas");
+    styleLabel (jumpsLabel, "Saltos: suaves / grandes");
+    styleLabel (volumeLabel, "Volumen");
+    barsBox.addItemList ({ "1", "2", "4", "8" }, 1);
+    barsAtt = std::make_unique<ComboAttach> (proc.params, "bars", barsBox);
+
+    for (auto* s : { &octaveSlider, &densitySlider, &jumpsSlider, &volumeSlider }) { styleSlider (*s); addAndMakeVisible (s); }
+    octaveSlider.setTextBoxStyle (juce::Slider::TextBoxRight, true, 28, 20);
+    octaveAtt  = std::make_unique<SliderAttach> (proc.params, "octave", octaveSlider);
+    densityAtt = std::make_unique<SliderAttach> (proc.params, "density", densitySlider);
+    jumpsAtt   = std::make_unique<SliderAttach> (proc.params, "jumps", jumpsSlider);
+    volumeAtt  = std::make_unique<SliderAttach> (proc.params, "volume", volumeSlider);
+    for (auto* c : { &barsLabel, &octaveLabel, &densityLabel, &jumpsLabel, &volumeLabel }) addAndMakeVisible (c);
+    addAndMakeVisible (barsBox);
+
+    // ---- Ritmo ----
+    styleLabel (rhythmLabel, "Tu ritmo de ejemplo (1 compas, haz clic en los cuadros):", 13.0f, Theme::text);
+    useRhythmAtt = std::make_unique<ButtonAttach> (proc.params, "useRhythm", useRhythmToggle);
+    useRhythmToggle.setColour (juce::ToggleButton::textColourId, Theme::text);
+    useRhythmToggle.setColour (juce::ToggleButton::tickColourId, Theme::accentBoth);
+    for (auto* c : std::initializer_list<juce::Component*> { &rhythmLabel, &useRhythmToggle, &rhythmPad }) addAndMakeVisible (c);
+
+    // ---- Piano roll ----
+    roll.onPreviewNote = [this] (int pitch) { previewNote (pitch); };
+    rollViewport.setViewedComponent (&roll, false);
+    rollViewport.setScrollBarsShown (true, false);
+    addAndMakeVisible (rollViewport);
+
+    addAndMakeVisible (dragZone);
+    styleLabel (tipLabel, "Clic = poner nota  |  arrastrar = mover  |  borde derecho = alargar  |  clic derecho o doble clic = borrar  |  clic en el teclado = escuchar nota", 12.0f);
+    addAndMakeVisible (tipLabel);
+
+    setResizable (true, true);
+    setResizeLimits (900, 600, 2000, 1400);
+    setSize (1100, 720);
+
+    // Empieza mostrando la zona de la tónica
+    rollViewport.setViewPosition (0, roll.yForPitch ((proc.params.getRawParameterValue ("octave")->load() + 2) * 12) - 120);
+
+    updateScaleInfo();
+    startTimerHz (30);
+}
+
+EscalaLabEditor::~EscalaLabEditor() { stopTimer(); }
+
+void EscalaLabEditor::paint (juce::Graphics& g)
+{
+    g.fillAll (Theme::bg);
+
+    g.setColour (Theme::text);
+    g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
+    g.drawText ("Escala Lab", 16, 8, 200, 30, juce::Justification::centredLeft);
+    g.setColour (Theme::textDim);
+    g.setFont (juce::FontOptions (13.0f));
+    g.drawText ("Escoge tu escala, genera melodias y arrastralas a FL Studio", 150, 8, 500, 30, juce::Justification::centredLeft);
+
+    // Paneles de fondo
+    g.setColour (Theme::panel);
+    g.fillRoundedRectangle (10.0f, 46.0f, getWidth() - 20.0f, 92.0f, 8.0f);
+    g.fillRoundedRectangle (10.0f, 144.0f, getWidth() - 20.0f, 108.0f, 8.0f);
+
+    // Leyenda de colores
+    auto legend = [&] (int x, juce::Colour c, const juce::String& t)
+    {
+        g.setColour (c);
+        g.fillRoundedRectangle ((float) x, 263.0f, 12.0f, 12.0f, 3.0f);
+        g.setColour (Theme::textDim);
+        g.setFont (juce::FontOptions (12.0f));
+        g.drawText (t, x + 16, 258, 160, 22, juce::Justification::centredLeft);
+        return x + 16 + juce::GlyphArrangement::getStringWidthInt (juce::Font (juce::FontOptions (12.0f)), t) + 18;
+    };
+    int x = 16;
+    x = legend (x, Theme::accentRoot, "Tonica (nota casa)");
+    x = legend (x, Theme::accent1, "Escala 1");
+    x = legend (x, Theme::accent2, "Escala 2");
+    x = legend (x, Theme::accentBoth, "En las dos escalas");
+    legend (x, Theme::noteOut, "Nota fuera de la escala");
+}
+
+void EscalaLabEditor::resized()
+{
+    const int w = getWidth();
+
+    volumeLabel.setBounds (w - 260, 10, 60, 24);
+    volumeSlider.setBounds (w - 200, 10, 180, 24);
+
+    // Fila de escalas
+    const int col = (w - 40) / 4;
+    rootLabel.setBounds (20, 52, col, 20);
+    rootBox.setBounds (20, 74, col - 20, 26);
+    scale1Label.setBounds (20 + col, 52, col, 20);
+    scale1Box.setBounds (20 + col, 74, col - 20, 26);
+    feeling1.setBounds (20 + col, 104, col - 10, 18);
+    scale2Label.setBounds (20 + col * 2, 52, col, 20);
+    scale2Box.setBounds (20 + col * 2, 74, col - 20, 26);
+    feeling2.setBounds (20 + col * 2, 104, col - 10, 18);
+    notesLabel.setBounds (20 + col * 3, 52, col - 10, 76);
+
+    // Fila del generador
+    generateButton.setBounds (20, 152, 170, 40);
+    int vx = 200;
+    for (auto& b : variationButtons) { b.setBounds (vx, 152, 96, 40); vx += 100; }
+    playButton.setBounds (vx + 10, 152, 90, 40);
+    clearButton.setBounds (vx + 106, 152, 76, 40);
+
+    int px = 20;
+    barsLabel.setBounds (px, 200, 70, 18);        barsBox.setBounds (px, 220, 70, 24);       px += 90;
+    octaveLabel.setBounds (px, 200, 120, 18);     octaveSlider.setBounds (px, 220, 130, 24); px += 150;
+    densityLabel.setBounds (px, 200, 170, 18);    densitySlider.setBounds (px, 220, 160, 24); px += 180;
+    jumpsLabel.setBounds (px, 200, 170, 18);      jumpsSlider.setBounds (px, 220, 160, 24);  px += 180;
+
+    // Ritmo
+    rhythmLabel.setBounds (px, 196, w - px - 150, 20);
+    useRhythmToggle.setBounds (w - 150, 196, 130, 20);
+    rhythmPad.setBounds (px, 218, w - px - 20, 30);
+
+    // Piano roll
+    const int bottom = 64;
+    rollViewport.setBounds (10, 284, w - 20, getHeight() - 284 - bottom);
+    roll.setSize (rollViewport.getMaximumVisibleWidth(), roll.getTotalHeight());
+
+    dragZone.setBounds (10, getHeight() - bottom + 6, w - 160, 36);
+    saveButton.setBounds (w - 142, getHeight() - bottom + 6, 132, 36);
+    tipLabel.setBounds (10, getHeight() - 20, w - 20, 18);
+}
+
+void EscalaLabEditor::updateScaleInfo()
+{
+    const int root = proc.getRoot();
+    const auto mask = proc.getCombinedMask();
+    juce::StringArray names;
+    for (int i = 0; i < 12; ++i)
+        if (mask[(size_t) ((root + i) % 12)]) names.add (solfege[(root + i) % 12]);
+    notesLabel.setText ("Notas que puedes usar:\n" + names.joinIntoString ("  "), juce::dontSendNotification);
+
+    feeling1.setText (Scales::all()[(size_t) proc.getScale1()].feeling, juce::dontSendNotification);
+    const int s2 = proc.getScale2();
+    feeling2.setText (s2 >= 0 ? Scales::all()[(size_t) s2].feeling : "", juce::dontSendNotification);
+}
+
+void EscalaLabEditor::updateVariationButtons()
+{
+    for (int i = 0; i < EscalaLabProcessor::numVariations; ++i)
+        variationButtons[(size_t) i].setToggleState (i == proc.getSelectedVariation(), juce::dontSendNotification);
+}
+
+void EscalaLabEditor::timerCallback()
+{
+    const int v = proc.patternVersion.load();
+    if (v != lastPatternVersion)
+    {
+        lastPatternVersion = v;
+        roll.refreshFromProcessor();
+        rhythmPad.repaint();
+        updateVariationButtons();
+    }
+
+    const auto m1 = proc.getScaleMask1(), m2 = proc.getScaleMask2();
+    if (m1 != lastMask1 || m2 != lastMask2 || proc.getRoot() != lastRoot)
+    {
+        lastMask1 = m1; lastMask2 = m2; lastRoot = proc.getRoot();
+        updateScaleInfo();
+        roll.repaint();
+    }
+
+    roll.setPlayhead (proc.getPlayheadSteps());
+    if (playButton.getToggleState() != proc.isPreviewing())
+        playButton.setToggleState (proc.isPreviewing(), juce::dontSendNotification);
+}
+
+void EscalaLabEditor::previewNote (int pitch)
+{
+    proc.keyboardState.noteOn (1, pitch, 0.8f);
+    auto* p = &proc;
+    juce::Timer::callAfterDelay (300, [p, pitch] { p->keyboardState.noteOff (1, pitch, 0.0f); });
+}
+
+void EscalaLabEditor::saveMidi()
+{
+    const auto temp = proc.exportMidiToTempFile();
+    if (! temp.existsAsFile()) return;
+
+    chooser = std::make_unique<juce::FileChooser> ("Guardar melodia MIDI",
+        juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (temp.getFileName()), "*.mid");
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [temp] (const juce::FileChooser& fc)
+                          {
+                              auto f = fc.getResult();
+                              if (f != juce::File()) temp.copyFileTo (f.withFileExtension ("mid"));
+                          });
+}

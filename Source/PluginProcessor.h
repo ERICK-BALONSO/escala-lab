@@ -1,0 +1,94 @@
+#pragma once
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_basics/juce_audio_basics.h>
+#include "MelodyGenerator.h"
+#include "Scales.h"
+#include <atomic>
+
+class EscalaLabProcessor : public juce::AudioProcessor
+{
+public:
+    static constexpr int numVariations = 4;
+    static constexpr int lowestNote = 36;   // C2
+    static constexpr int highestNote = 96;  // C7
+
+    EscalaLabProcessor();
+    ~EscalaLabProcessor() override = default;
+
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return "Escala Lab"; }
+    bool acceptsMidi() const override { return true; }
+    bool producesMidi() const override { return true; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.5; }
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+
+    // ---- Lo que usa la interfaz ----
+    juce::AudioProcessorValueTreeState params;
+
+    int getRoot() const;
+    int getScale1() const;
+    int getScale2() const;   // -1 = ninguna
+    std::array<bool, 12> getScaleMask1() const;
+    std::array<bool, 12> getScaleMask2() const;
+    std::array<bool, 12> getCombinedMask() const;
+
+    void generateVariations();               // crea 4 melodías nuevas
+    void selectVariation (int i);
+    int getSelectedVariation() const { return selected.load(); }
+
+    Pattern getPattern() const;              // copia de la melodía elegida
+    void setPattern (const Pattern& p);      // edición manual desde el piano roll
+    void clearPattern();
+
+    std::array<bool, 16> getRhythm() const;
+    void setRhythm (const std::array<bool, 16>& r);
+
+    void setPreviewing (bool shouldPlay);
+    bool isPreviewing() const { return previewing.load(); }
+    double getPlayheadSteps() const { return playheadSteps.load(); } // -1 si no suena
+    double getHostBpm() const { return hostBpm.load(); }
+
+    juce::File exportMidiToTempFile();       // para arrastrar a FL Studio
+
+    std::atomic<int> patternVersion { 0 };   // cambia cuando la melodía cambia
+    juce::MidiKeyboardState keyboardState;   // notas que se tocan desde la interfaz
+
+private:
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    void renderRange (double fromSteps, double toSteps, int startSample, double samplesPerStep,
+                      const Pattern& p, juce::MidiBuffer& out);
+    void allNotesOff (juce::MidiBuffer& out, int sample);
+
+    mutable juce::SpinLock lock;
+    std::array<Pattern, numVariations> variations;
+    std::array<bool, 16> rhythm { true, false, false, true, false, false, true, false,
+                                  false, false, true, false, true, false, false, false };
+    std::atomic<int> selected { 0 };
+    juce::int64 nextSeed = juce::Time::currentTimeMillis();
+
+    juce::Synthesiser synth;
+    std::atomic<bool> previewing { false };
+    bool wasPlaying = false;
+    double previewPosSteps = 0.0;
+    std::atomic<double> playheadSteps { -1.0 };
+    std::atomic<double> hostBpm { 120.0 };
+    std::array<bool, 128> activeNotes {};
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EscalaLabProcessor)
+};

@@ -1,0 +1,88 @@
+#pragma once
+#include <juce_audio_utils/juce_audio_utils.h>
+#include "PluginProcessor.h"
+#include "PianoRoll.h"
+
+// Pad de 16 pasos donde marcas el ritmo de ejemplo.
+class RhythmPad : public juce::Component
+{
+public:
+    explicit RhythmPad (EscalaLabProcessor& p) : proc (p) {}
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+private:
+    int cellAt (int x) const;
+    EscalaLabProcessor& proc;
+    bool paintValue = true;
+    int lastCell = -1;
+};
+
+// Zona de donde arrastras la melodía hacia FL Studio.
+class DragZone : public juce::Component
+{
+public:
+    explicit DragZone (EscalaLabProcessor& p) : proc (p) {}
+    void paint (juce::Graphics&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override { dragging = false; repaint(); }
+    void mouseEnter (const juce::MouseEvent&) override { setMouseCursor (juce::MouseCursor::DraggingHandCursor); hover = true; repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { hover = false; repaint(); }
+private:
+    EscalaLabProcessor& proc;
+    bool dragging = false, hover = false;
+};
+
+class EscalaLabEditor : public juce::AudioProcessorEditor,
+                        private juce::Timer
+{
+public:
+    explicit EscalaLabEditor (EscalaLabProcessor&);
+    ~EscalaLabEditor() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    void timerCallback() override;
+    void updateScaleInfo();
+    void updateVariationButtons();
+    void saveMidi();
+    void previewNote (int pitch);
+
+    EscalaLabProcessor& proc;
+    using ComboAttach = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
+    using SliderAttach = juce::AudioProcessorValueTreeState::SliderAttachment;
+    using ButtonAttach = juce::AudioProcessorValueTreeState::ButtonAttachment;
+
+    juce::Label rootLabel, scale1Label, scale2Label, notesLabel, feeling1, feeling2;
+    juce::ComboBox rootBox, scale1Box, scale2Box;
+    std::unique_ptr<ComboAttach> rootAtt, scale1Att, scale2Att;
+
+    juce::TextButton generateButton { "Generar melodias" };
+    std::array<juce::TextButton, EscalaLabProcessor::numVariations> variationButtons;
+    juce::TextButton playButton { "Escuchar" }, clearButton { "Limpiar" }, saveButton { "Guardar .mid" };
+
+    juce::Label barsLabel, octaveLabel, densityLabel, jumpsLabel, volumeLabel;
+    juce::ComboBox barsBox;
+    juce::Slider octaveSlider, densitySlider, jumpsSlider, volumeSlider;
+    std::unique_ptr<ComboAttach> barsAtt;
+    std::unique_ptr<SliderAttach> octaveAtt, densityAtt, jumpsAtt, volumeAtt;
+
+    juce::Label rhythmLabel;
+    juce::ToggleButton useRhythmToggle { "Usar mi ritmo" };
+    std::unique_ptr<ButtonAttach> useRhythmAtt;
+    RhythmPad rhythmPad;
+
+    PianoRoll roll;
+    juce::Viewport rollViewport;
+    DragZone dragZone;
+    juce::Label tipLabel;
+
+    std::unique_ptr<juce::FileChooser> chooser;
+    int lastPatternVersion = -1;
+    std::array<bool, 12> lastMask1 {}, lastMask2 {};
+    int lastRoot = -1;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EscalaLabEditor)
+};

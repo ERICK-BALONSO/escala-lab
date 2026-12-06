@@ -1,0 +1,58 @@
+cmake_minimum_required(VERSION 3.22)
+project(EscalaLab VERSION 0.1.0)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# JUCE: usa una copia local si existe (JUCE_DIR), si no la descarga.
+if(DEFINED JUCE_DIR)
+    add_subdirectory(${JUCE_DIR} JUCE)
+else()
+    include(FetchContent)
+    FetchContent_Declare(JUCE
+        GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+        GIT_TAG 8.0.4
+        GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(JUCE)
+endif()
+
+juce_add_plugin(EscalaLab
+    COMPANY_NAME "EscalaLab"
+    BUNDLE_ID "com.escalalab.plugin"
+    PLUGIN_MANUFACTURER_CODE Eslb
+    PLUGIN_CODE EsLb
+    PRODUCT_NAME "Escala Lab"
+    IS_SYNTH TRUE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT TRUE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    COPY_PLUGIN_AFTER_BUILD FALSE
+    VST3_CATEGORIES Instrument Generator
+    FORMATS VST3 Standalone)
+
+target_sources(EscalaLab PRIVATE
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp
+    Source/PianoRoll.cpp
+    Source/MelodyGenerator.cpp)
+
+target_compile_definitions(EscalaLab PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_DISPLAY_SPLASH_SCREEN=0)
+
+target_link_libraries(EscalaLab
+    PRIVATE juce::juce_audio_utils juce::juce_audio_processors
+    PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
+
+# Pruebas (opcional): cmake -DESCALALAB_TESTS=ON
+option(ESCALALAB_TESTS "Compilar pruebas" OFF)
+if(ESCALALAB_TESTS)
+    juce_add_console_app(EscalaLabTests PRODUCT_NAME "EscalaLabTests")
+    target_sources(EscalaLabTests PRIVATE Tests/Tests.cpp
+        Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/PianoRoll.cpp Source/MelodyGenerator.cpp)
+    target_compile_definitions(EscalaLabTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(EscalaLabTests PRIVATE juce::juce_audio_utils juce::juce_audio_processors juce::juce_recommended_config_flags)
+endif()
