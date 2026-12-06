@@ -203,6 +203,15 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     // Empieza mostrando la zona de la tónica
     rollViewport.setViewPosition (0, roll.yForPitch ((proc.params.getRawParameterValue ("octave")->load() + 2) * 12) - 120);
 
+    // ---- Lector de canciones ----
+    songButton.setColour (juce::TextButton::buttonColourId, Theme::accent1);
+    songButton.getProperties().set ("glassTint", true);
+    songButton.setTooltip ("Sube una cancion: te digo tonalidad, escala y BPM, y la separo en pistas");
+    songButton.onClick = [this] { showSongPanel (! songPanel.isVisible()); };
+    songPanel.onClose = [this] { showSongPanel (false); };
+    addAndMakeVisible (songButton);
+    addChildComponent (songPanel);
+
     // Que ningún botón se quede con el teclado: así Enter siempre llega al plugin.
     std::function<void (juce::Component&)> noFocus = [&] (juce::Component& c)
     {
@@ -317,6 +326,35 @@ void EscalaLabEditor::resized()
     dragZone.setBounds (10, getHeight() - bottom + 6, w - 160, 36);
     saveButton.setBounds (w - 142, getHeight() - bottom + 6, 132, 36);
     tipLabel.setBounds (10, getHeight() - 20, w - 20, 18);
+
+    songButton.setBounds (160, 9, 170, 30);
+    songPanel.setBounds (6, 252, w - 12, getHeight() - 252 - 58);
+}
+
+void EscalaLabEditor::showSongPanel (bool show)
+{
+    songPanel.setVisible (show);
+    songButton.setButtonText (show ? "Volver al piano roll" : "Analizar cancion");
+    if (show) songPanel.toFront (false);
+}
+
+bool EscalaLabEditor::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    for (auto& f : files)
+        if (juce::File (f).hasFileExtension ("wav;mp3;flac;aif;aiff;ogg"))
+            return true;
+    return false;
+}
+
+void EscalaLabEditor::filesDropped (const juce::StringArray& files, int, int)
+{
+    for (auto& f : files)
+        if (juce::File (f).hasFileExtension ("wav;mp3;flac;aif;aiff;ogg"))
+        {
+            showSongPanel (true);
+            songPanel.startAnalysis (juce::File (f));
+            return;
+        }
 }
 
 void EscalaLabEditor::updateScaleInfo()

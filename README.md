@@ -2,7 +2,7 @@
 
 Plugin VST3 para FL Studio (y otros DAW) que te ayuda a hacer melodías sin saber teoría musical.
 
-## Qué hace (versión 0.3)
+## Qué hace (versión 0.4)
 - **Piano roll horizontal** con las filas de la escala pintadas de color.
   - Morado = tónica (la nota "casa"), azul = Escala 1, naranja = Escala 2, verde = nota que está en las dos.
 - **15 escalas** con una descripción del sentimiento (alegre, triste, trap, reggaetón, árabe...).
@@ -14,6 +14,12 @@ Plugin VST3 para FL Studio (y otros DAW) que te ayuda a hacer melodías sin sabe
 - **Escuchar**: tecla **Enter** = play/pausa, o dale Play en FL Studio.
 - **BPM**: elige el tempo, o activa "Seguir FL" para usar el de tu proyecto.
 - **Exportar MIDI**: arrastra la barra morada directo a FL Studio (al Playlist o al Channel Rack), o usa "Guardar .mid".
+
+## Lector de canciones (nuevo en 0.4)
+- Botón **Analizar cancion** (o arrastra un WAV/MP3 encima del plugin).
+- Detecta **tonalidad, escala y BPM**, y el **ritmo principal**.
+- **Usar todo** pone la escala, el BPM y el ritmo en el plugin y genera 8 melodías nuevas.
+- Separa la canción en **Batería**, **Bajo** y **Melodía y acordes** (separación básica sin IA) para arrastrarlas a FL.
 
 ## Cómo usarlo en FL Studio
 1. Copia `Escala Lab.vst3` a `C:\Program Files\Common Files\VST3\`.
@@ -33,5 +39,4 @@ cmake --build build --config Release
 Pruebas automáticas: `cmake -B build -DESCALALAB_TESTS=ON` y luego corre `EscalaLabTests`.
 
 ## Próximas fases
-- Fase 2: detectar tonalidad y tempo de un WAV/MP3.
-- Fase 3: separar instrumentos (app acompañante, porque necesita IA pesada).
+- Fase 3: separación con IA (voz, batería, bajo, otros) como app acompañante.

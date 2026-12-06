@@ -3,6 +3,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "MelodyGenerator.h"
 #include "Scales.h"
+#include "SongAnalyzer.h"
 #include <atomic>
 
 class EscalaLabProcessor : public juce::AudioProcessor
@@ -70,6 +71,13 @@ public:
 
     std::atomic<int> patternVersion { 0 };   // cambia cuando la melodía cambia
     juce::MidiKeyboardState keyboardState;   // notas que se tocan desde la interfaz
+
+    // ---- Lector de canciones ----
+    SongAnalysis lastAnalysis;               // último análisis (solo hilo de la interfaz)
+    void setParamValue (const juce::String& id, float realValue);
+    void applySongKey (const SongAnalysis& a);     // pone tónica + escala
+    void applySongBpm (const SongAnalysis& a);     // pone el BPM
+    void applySongRhythm (const SongAnalysis& a);  // copia su ritmo al pad
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();

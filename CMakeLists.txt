@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(EscalaLab VERSION 0.3.0)
+project(EscalaLab VERSION 0.4.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -35,16 +35,19 @@ target_sources(EscalaLab PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/PianoRoll.cpp
-    Source/MelodyGenerator.cpp)
+    Source/MelodyGenerator.cpp
+    Source/SongAnalyzer.cpp
+    Source/SongPanel.cpp)
 
 target_compile_definitions(EscalaLab PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
-    JUCE_DISPLAY_SPLASH_SCREEN=0)
+    JUCE_DISPLAY_SPLASH_SCREEN=0
+    JUCE_USE_MP3AUDIOFORMAT=1)
 
 target_link_libraries(EscalaLab
-    PRIVATE juce::juce_audio_utils juce::juce_audio_processors
+    PRIVATE juce::juce_audio_utils juce::juce_audio_processors juce::juce_dsp
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
 
 # Pruebas (opcional): cmake -DESCALALAB_TESTS=ON
@@ -52,7 +55,7 @@ option(ESCALALAB_TESTS "Compilar pruebas" OFF)
 if(ESCALALAB_TESTS)
     juce_add_console_app(EscalaLabTests PRODUCT_NAME "EscalaLabTests")
     target_sources(EscalaLabTests PRIVATE Tests/Tests.cpp
-        Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/PianoRoll.cpp Source/MelodyGenerator.cpp)
-    target_compile_definitions(EscalaLabTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
-    target_link_libraries(EscalaLabTests PRIVATE juce::juce_audio_utils juce::juce_audio_processors juce::juce_recommended_config_flags)
+        Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/PianoRoll.cpp Source/MelodyGenerator.cpp Source/SongAnalyzer.cpp Source/SongPanel.cpp)
+    target_compile_definitions(EscalaLabTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1)
+    target_link_libraries(EscalaLabTests PRIVATE juce::juce_audio_utils juce::juce_audio_processors juce::juce_dsp juce::juce_recommended_config_flags)
 endif()

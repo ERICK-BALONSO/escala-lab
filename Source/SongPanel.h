@@ -1,0 +1,61 @@
+#pragma once
+#include <juce_gui_basics/juce_gui_basics.h>
+#include "PluginProcessor.h"
+#include "SongAnalyzer.h"
+
+// Una pista separada (batería, bajo, melodía) que puedes arrastrar a FL Studio.
+class StemChip : public juce::Component
+{
+public:
+    StemChip (juce::String n, juce::Colour c) : name (std::move (n)), colour (c) {}
+    void setFile (const juce::File& f) { file = f; repaint(); }
+    void paint (juce::Graphics&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override { dragging = false; }
+    void mouseEnter (const juce::MouseEvent&) override { hover = true; setMouseCursor (juce::MouseCursor::DraggingHandCursor); repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { hover = false; repaint(); }
+private:
+    juce::String name;
+    juce::Colour colour;
+    juce::File file;
+    bool hover = false, dragging = false;
+};
+
+// Pantalla "Analizar canción": sueltas un WAV/MP3 y te dice tonalidad, escala, BPM y ritmo,
+// y te da las pistas separadas.
+class SongPanel : public juce::Component,
+                  private juce::Timer
+{
+public:
+    explicit SongPanel (EscalaLabProcessor& p);
+    ~SongPanel() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseUp (const juce::MouseEvent&) override;
+
+    void startAnalysis (const juce::File& f);
+    void chooseFile();
+    bool isBusy() const { return job != nullptr; }
+
+    std::function<void()> onClose;
+
+private:
+    void timerCallback() override;
+    void finished (SongAnalysis r);
+    void updateVisibility();
+
+    EscalaLabProcessor& proc;
+    std::unique_ptr<SongAnalyzerJob> job;
+    std::unique_ptr<juce::FileChooser> chooser;
+    juce::String analyzingName;
+    float shownProgress = 0.0f;
+
+    juce::TextButton useAllButton { "Usar todo" }, useKeyButton { "Usar escala" }, useBpmButton { "Usar BPM" },
+                     useRhythmButton { "Usar su ritmo" }, anotherButton { "Analizar otra" }, folderButton { "Abrir carpeta" },
+                     cancelButton { "Cancelar" }, closeButton { "Cerrar" }, swapButton { "Cambiar" };
+    StemChip drumsChip { "Bateria", juce::Colour (0xffff6584) },
+             bassChip { "Bajo", juce::Colour (0xffffa451) },
+             melodicChip { "Melodia y acordes", juce::Colour (0xff6ee7f0) };
+    juce::Label appliedLabel;
+};

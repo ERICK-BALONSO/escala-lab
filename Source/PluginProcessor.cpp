@@ -215,6 +215,33 @@ juce::File EscalaLabProcessor::exportMidiToTempFile()
     return {};
 }
 
+// ---------- Lector de canciones ----------
+void EscalaLabProcessor::setParamValue (const juce::String& id, float realValue)
+{
+    if (auto* p = params.getParameter (id))
+        p->setValueNotifyingHost (p->convertTo0to1 (realValue));
+}
+
+void EscalaLabProcessor::applySongKey (const SongAnalysis& a)
+{
+    setParamValue ("root", (float) a.root);
+    setParamValue ("scale1", a.minor ? 1.0f : 0.0f);   // Menor natural / Mayor
+    setParamValue ("scale2", 0.0f);                    // Ninguna
+}
+
+void EscalaLabProcessor::applySongBpm (const SongAnalysis& a)
+{
+    setParamValue ("followHost", 0.0f);
+    setParamValue ("bpm", (float) std::round (a.bpm));
+}
+
+void EscalaLabProcessor::applySongRhythm (const SongAnalysis& a)
+{
+    setRhythm (a.rhythm);
+    setParamValue ("useRhythm", 1.0f);
+    ++patternVersion; // para que la interfaz repinte el pad
+}
+
 // ---------- Reproducción ----------
 void EscalaLabProcessor::allNotesOff (juce::MidiBuffer& out, int sample)
 {

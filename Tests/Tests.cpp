@@ -1,10 +1,11 @@
 // Pruebas rápidas: genera melodías, revisa que estén en la escala, reproduce y exporta MIDI.
 #include "../Source/PluginProcessor.h"
+#include "../Source/SongAnalyzer.h"
 #include <iostream>
 #include <cstdio>
 #include <set>
 
-int main()
+int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
     std::setvbuf (stdout, nullptr, _IONBF, 0);
@@ -123,6 +124,30 @@ int main()
         p.togglePreview();
         std::cout << "     posicion tras ~1 s a 60 BPM: " << pos << " pasos\n";
         check (pos > 3.5 && pos < 4.5, "1 segundo a 60 BPM = 1 tiempo (4 pasos)");
+    }
+
+    // Lector de canciones: argumentos "archivo|tonica|menor(0/1)|bpm"
+    for (int a = 1; a < argc; ++a)
+    {
+        juce::StringArray parts = juce::StringArray::fromTokens (juce::String (argv[a]), "|", "");
+        std::atomic<float> prog { 0.0f };
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        auto res = SongAnalyzer::analyze (juce::File (parts[0]), prog, [] { return false; });
+        const auto secs = (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0;
+        juce::String rh; for (bool b : res.rhythm) rh << (b ? "x" : ".");
+        std::cout << "     " << juce::File (parts[0]).getFileName() << ": " << SongAnalyzer::keyName (res.root, res.minor)
+                  << " (seguridad " << (int) (res.keyConfidence * 100) << "%, 2a opcion " << SongAnalyzer::keyName (res.altRoot, res.altMinor)
+                  << "), " << res.bpm << " BPM, ritmo " << rh << ", " << secs << " s\n";
+        check (res.ok, "se pudo leer la cancion");
+        const int er = parts[1].getIntValue(); const bool em = parts[2].getIntValue() == 1;
+        const int relRoot = em ? (er + 3) % 12 : (er + 9) % 12;
+        const bool exact = res.root == er && res.minor == em;
+        const bool relative = res.root == relRoot && res.minor != em;
+        std::cout << (exact ? "     tonalidad exacta\n" : "     tonalidad relativa (mismas notas)\n");
+        check (exact || relative, "escala correcta (mismas notas)");
+        check (std::abs (res.bpm - parts[3].getDoubleValue()) < 1.5, "BPM correcto");
+        check (res.drums.existsAsFile() && res.bass.existsAsFile() && res.melodic.existsAsFile(), "se crearon las 3 pistas separadas");
+        if (res.drums.existsAsFile()) std::cout << "     " << res.drums.getParentDirectory().getFullPathName() << "\n";
     }
 
     std::cout << (failures == 0 ? "\nTODO BIEN\n" : "\nHAY FALLAS\n");

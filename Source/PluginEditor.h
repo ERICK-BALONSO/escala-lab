@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "PianoRoll.h"
 #include "Theme.h"
+#include "SongPanel.h"
 
 // Pad de 16 pasos donde marcas el ritmo de ejemplo.
 class RhythmPad : public juce::Component
@@ -35,6 +36,7 @@ private:
 };
 
 class EscalaLabEditor : public juce::AudioProcessorEditor,
+                        public juce::FileDragAndDropTarget,
                         private juce::Timer
 {
 public:
@@ -46,6 +48,9 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void parentHierarchyChanged() override;
+    bool isInterestedInFileDrag (const juce::StringArray& files) override;
+    void filesDropped (const juce::StringArray& files, int, int) override;
+    void showSongPanel (bool show);
 
 private:
     void timerCallback() override;
@@ -91,6 +96,8 @@ private:
     juce::Label tipLabel;
 
     std::unique_ptr<juce::FileChooser> chooser;
+    juce::TextButton songButton { "Analizar cancion" };
+    SongPanel songPanel { proc };
     int lastPatternVersion = -1;
     std::array<bool, 12> lastMask1 {}, lastMask2 {};
     int lastRoot = -1;
