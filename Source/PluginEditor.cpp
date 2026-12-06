@@ -16,9 +16,7 @@ namespace
     {
         s.setSliderStyle (juce::Slider::LinearHorizontal);
         s.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-        s.setColour (juce::Slider::thumbColourId, Theme::accent1);
-        s.setColour (juce::Slider::trackColourId, Theme::accent1.withAlpha (0.5f));
-        s.setColour (juce::Slider::backgroundColourId, Theme::panel.brighter (0.2f));
+        s.setColour (juce::Slider::thumbColourId, Theme::note);
     }
 }
 
@@ -33,8 +31,13 @@ void RhythmPad::paint (juce::Graphics& g)
     {
         auto cell = juce::Rectangle<float> (i * cw, 0.0f, cw, (float) getHeight()).reduced (2.0f);
         const bool beat = i % 4 == 0;
-        g.setColour (r[(size_t) i] ? Theme::accentBoth : (beat ? Theme::panel.brighter (0.25f) : Theme::panel.brighter (0.1f)));
-        g.fillRoundedRectangle (cell, 4.0f);
+        if (r[(size_t) i])
+        {
+            Theme::drawGlow (g, cell.getCentre(), cell.getWidth() * 0.9f, Theme::accentBoth.withAlpha (0.25f));
+            Theme::drawGlass (g, cell, 6.0f, Theme::accentBoth, 5.5f);
+        }
+        else
+            Theme::drawGlass (g, cell, 6.0f, juce::Colours::white, beat ? 1.4f : 0.8f);
         if (beat)
         {
             g.setColour (Theme::textDim);
@@ -69,18 +72,11 @@ void RhythmPad::mouseDrag (const juce::MouseEvent& e)
 void DragZone::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat().reduced (2.0f);
-    g.setColour (hover ? Theme::accentRoot.withAlpha (0.35f) : Theme::accentRoot.withAlpha (0.2f));
-    g.fillRoundedRectangle (r, 8.0f);
-    g.setColour (Theme::accentRoot);
-    const float dash[] = { 6.0f, 4.0f };
-    juce::Path p;
-    p.addRoundedRectangle (r, 8.0f);
-    juce::Path dashed;
-    juce::PathStrokeType (1.5f).createDashedStroke (dashed, p, dash, 2);
-    g.fillPath (dashed);
+    Theme::drawGlow (g, r.getCentre(), r.getWidth() * 0.35f, Theme::accentRoot.withAlpha (hover ? 0.22f : 0.12f));
+    Theme::drawGlass (g, r, r.getHeight() * 0.4f, Theme::accentRoot, hover ? 2.6f : 1.8f);
     g.setColour (Theme::text);
     g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
-    g.drawText ("Arrastra desde aqui a FL Studio (MIDI)", getLocalBounds(), juce::Justification::centred);
+    g.drawText (juce::String::fromUTF8 ("\xe2\x86\x97  Arrastra desde aqui a FL Studio (MIDI)"), getLocalBounds(), juce::Justification::centred);
 }
 
 void DragZone::mouseDrag (const juce::MouseEvent& e)
@@ -98,6 +94,7 @@ void DragZone::mouseDrag (const juce::MouseEvent& e)
 EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     : AudioProcessorEditor (&p), proc (p), rhythmPad (p), roll (p), dragZone (p)
 {
+    setLookAndFeel (&glassLnf);
     // ---- Escalas ----
     styleLabel (rootLabel, "Nota base (tonica)");
     styleLabel (scale1Label, "Escala 1  (azul)", 13.0f, Theme::accent1);
@@ -121,7 +118,8 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     for (auto* c : { &rootBox, &scale1Box, &scale2Box }) addAndMakeVisible (c);
 
     // ---- Generador ----
-    generateButton.setColour (juce::TextButton::buttonColourId, Theme::accentRoot.darker (0.2f));
+    generateButton.setColour (juce::TextButton::buttonColourId, Theme::accentRoot);
+    generateButton.getProperties().set ("glassTint", true);
     generateButton.onClick = [this] { proc.generateVariations(); };
     addAndMakeVisible (generateButton);
 
@@ -130,13 +128,13 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
         auto& b = variationButtons[(size_t) i];
         b.setButtonText ("Variacion " + juce::String (i + 1));
         b.setClickingTogglesState (false);
-        b.setColour (juce::TextButton::buttonOnColourId, Theme::accentBoth.darker (0.3f));
+        b.setColour (juce::TextButton::buttonOnColourId, Theme::accentBoth);
         b.onClick = [this, i] { proc.selectVariation (i); };
         addAndMakeVisible (b);
     }
 
     playButton.setClickingTogglesState (true);
-    playButton.setColour (juce::TextButton::buttonOnColourId, Theme::playhead.darker (0.4f));
+    playButton.setColour (juce::TextButton::buttonOnColourId, Theme::playhead);
     playButton.onClick = [this] { proc.setPreviewing (playButton.getToggleState()); };
     clearButton.onClick = [this] { proc.clearPattern(); };
     saveButton.onClick = [this] { saveMidi(); };
@@ -151,6 +149,7 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     barsAtt = std::make_unique<ComboAttach> (proc.params, "bars", barsBox);
 
     for (auto* s : { &octaveSlider, &densitySlider, &jumpsSlider, &volumeSlider }) { styleSlider (*s); addAndMakeVisible (s); }
+    volumeSlider.setColour (juce::Slider::thumbColourId, Theme::accentRoot);
     octaveSlider.setTextBoxStyle (juce::Slider::TextBoxRight, true, 28, 20);
     octaveAtt  = std::make_unique<SliderAttach> (proc.params, "octave", octaveSlider);
     densityAtt = std::make_unique<SliderAttach> (proc.params, "density", densitySlider);
@@ -187,11 +186,21 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     startTimerHz (30);
 }
 
-EscalaLabEditor::~EscalaLabEditor() { stopTimer(); }
+EscalaLabEditor::~EscalaLabEditor()
+{
+    stopTimer();
+    setLookAndFeel (nullptr);
+}
 
 void EscalaLabEditor::paint (juce::Graphics& g)
 {
     g.fillAll (Theme::bg);
+
+    // Luces de color detras del vidrio
+    const float W = (float) getWidth(), H = (float) getHeight();
+    Theme::drawGlow (g, { W * 0.12f, 60.0f }, W * 0.35f, Theme::accentRoot.withAlpha (0.16f));
+    Theme::drawGlow (g, { W * 0.80f, 120.0f }, W * 0.30f, Theme::accent1.withAlpha (0.12f));
+    Theme::drawGlow (g, { W * 0.55f, H - 40.0f }, W * 0.40f, Theme::note.withAlpha (0.07f));
 
     g.setColour (Theme::text);
     g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
@@ -201,15 +210,16 @@ void EscalaLabEditor::paint (juce::Graphics& g)
     g.drawText ("Escoge tu escala, genera melodias y arrastralas a FL Studio", 150, 8, 500, 30, juce::Justification::centredLeft);
 
     // Paneles de fondo
-    g.setColour (Theme::panel);
-    g.fillRoundedRectangle (10.0f, 46.0f, getWidth() - 20.0f, 92.0f, 8.0f);
-    g.fillRoundedRectangle (10.0f, 144.0f, getWidth() - 20.0f, 108.0f, 8.0f);
+    Theme::drawGlass (g, { 10.0f, 46.0f, W - 20.0f, 92.0f }, 16.0f);
+    Theme::drawGlass (g, { 10.0f, 144.0f, W - 20.0f, 108.0f }, 16.0f);
+    Theme::drawGlass (g, { 6.0f, 280.0f, W - 12.0f, H - 280.0f - 60.0f }, 14.0f, juce::Colours::white, 0.8f);
 
     // Leyenda de colores
     auto legend = [&] (int x, juce::Colour c, const juce::String& t)
     {
+        Theme::drawGlow (g, { x + 6.0f, 269.0f }, 10.0f, c.withAlpha (0.4f));
         g.setColour (c);
-        g.fillRoundedRectangle ((float) x, 263.0f, 12.0f, 12.0f, 3.0f);
+        g.fillEllipse ((float) x + 1.0f, 264.0f, 10.0f, 10.0f);
         g.setColour (Theme::textDim);
         g.setFont (juce::FontOptions (12.0f));
         g.drawText (t, x + 16, 258, 160, 22, juce::Justification::centredLeft);
@@ -262,7 +272,7 @@ void EscalaLabEditor::resized()
 
     // Piano roll
     const int bottom = 64;
-    rollViewport.setBounds (10, 284, w - 20, getHeight() - 284 - bottom);
+    rollViewport.setBounds (12, 286, w - 24, getHeight() - 292 - bottom);
     roll.setSize (rollViewport.getMaximumVisibleWidth(), roll.getTotalHeight());
 
     dragZone.setBounds (10, getHeight() - bottom + 6, w - 160, 36);

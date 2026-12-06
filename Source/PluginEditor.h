@@ -2,6 +2,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
 #include "PianoRoll.h"
+#include "Theme.h"
 
 // Pad de 16 pasos donde marcas el ritmo de ejemplo.
 class RhythmPad : public juce::Component
@@ -51,6 +52,7 @@ private:
     void previewNote (int pitch);
 
     EscalaLabProcessor& proc;
+    Theme::GlassLookAndFeel glassLnf;
     using ComboAttach = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
     using SliderAttach = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ButtonAttach = juce::AudioProcessorValueTreeState::ButtonAttachment;
