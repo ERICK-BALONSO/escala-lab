@@ -100,6 +100,7 @@ private:
     juce::ComboBox soundBox;
     std::unique_ptr<ComboAttach> soundAtt;
     SongPanel songPanel { proc };
+    juce::Image logo;
     int lastPatternVersion = -1;
     std::array<bool, 12> lastMask1 {}, lastMask2 {};
     int lastRoot = -1;

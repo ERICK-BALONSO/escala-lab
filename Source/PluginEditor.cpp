@@ -1,6 +1,7 @@
 #include "PluginEditor.h"
 #include "Theme.h"
 #include "Sounds.h"
+#include "BinaryData.h"
 
 namespace
 {
@@ -17,7 +18,7 @@ namespace
     {
         s.setSliderStyle (juce::Slider::LinearHorizontal);
         s.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-        s.setColour (juce::Slider::thumbColourId, Theme::note);
+        s.setColour (juce::Slider::thumbColourId, Theme::neon);
     }
 }
 
@@ -34,11 +35,10 @@ void RhythmPad::paint (juce::Graphics& g)
         const bool beat = i % 4 == 0;
         if (r[(size_t) i])
         {
-            Theme::drawGlow (g, cell.getCentre(), cell.getWidth() * 0.9f, Theme::accentBoth.withAlpha (0.25f));
-            Theme::drawGlass (g, cell, 6.0f, Theme::accentBoth, 5.5f);
+            Theme::drawPill (g, cell, 4.0f, true, false, false);
         }
         else
-            Theme::drawGlass (g, cell, 6.0f, juce::Colours::white, beat ? 1.4f : 0.8f);
+            Theme::drawPill (g, cell, 4.0f, false, false, false);
         if (beat)
         {
             g.setColour (Theme::textDim);
@@ -73,8 +73,8 @@ void RhythmPad::mouseDrag (const juce::MouseEvent& e)
 void DragZone::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat().reduced (2.0f);
-    Theme::drawGlow (g, r.getCentre(), r.getWidth() * 0.35f, Theme::accentRoot.withAlpha (hover ? 0.22f : 0.12f));
-    Theme::drawGlass (g, r, r.getHeight() * 0.4f, Theme::accentRoot, hover ? 2.6f : 1.8f);
+    Theme::drawPill (g, r, r.getHeight() * 0.45f, false, hover, dragging);
+    Theme::drawNeonRim (g, r, r.getHeight() * 0.45f, Theme::neon, hover ? 0.9f : 0.6f);
     g.setColour (Theme::text);
     g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
     g.drawText (juce::String::fromUTF8 ("\xe2\x86\x97  Arrastra desde aqui a FL Studio (MIDI)"), getLocalBounds(), juce::Justification::centred);
@@ -96,6 +96,7 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     : AudioProcessorEditor (&p), proc (p), rhythmPad (p), roll (p), dragZone (p)
 {
     setLookAndFeel (&glassLnf);
+    logo = juce::ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize);
     // ---- Escalas ----
     styleLabel (rootLabel, "Nota base (tonica)");
     styleLabel (scale1Label, "Escala 1  (azul)", 13.0f, Theme::accent1);
@@ -119,8 +120,7 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     for (auto* c : { &rootBox, &scale1Box, &scale2Box }) addAndMakeVisible (c);
 
     // ---- Generador ----
-    generateButton.setColour (juce::TextButton::buttonColourId, Theme::accentRoot);
-    generateButton.getProperties().set ("glassTint", true);
+
     generateButton.onClick = [this] { proc.generateVariations(); };
     addAndMakeVisible (generateButton);
 
@@ -130,7 +130,7 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
         b.setButtonText (juce::String (i + 1));
         b.setTooltip ("Variacion " + juce::String (i + 1));
         b.setClickingTogglesState (false);
-        b.setColour (juce::TextButton::buttonOnColourId, Theme::accentBoth);
+        b.setColour (juce::TextButton::buttonOnColourId, Theme::neon);
         b.onClick = [this, i] { proc.selectVariation (i); };
         addAndMakeVisible (b);
     }
@@ -171,7 +171,6 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     barsAtt = std::make_unique<ComboAttach> (proc.params, "bars", barsBox);
 
     for (auto* s : { &octaveSlider, &densitySlider, &jumpsSlider, &volumeSlider }) { styleSlider (*s); addAndMakeVisible (s); }
-    volumeSlider.setColour (juce::Slider::thumbColourId, Theme::accentRoot);
     octaveSlider.setTextBoxStyle (juce::Slider::TextBoxRight, true, 28, 20);
     octaveAtt  = std::make_unique<SliderAttach> (proc.params, "octave", octaveSlider);
     densityAtt = std::make_unique<SliderAttach> (proc.params, "density", densitySlider);
@@ -206,7 +205,7 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
 
     // ---- Lector de canciones ----
     songButton.setColour (juce::TextButton::buttonColourId, Theme::accent1);
-    songButton.getProperties().set ("glassTint", true);
+
     songButton.setTooltip ("Sube una cancion: te digo tonalidad, escala y BPM, y la separo en pistas");
     songButton.onClick = [this] { showSongPanel (! songPanel.isVisible()); };
     songPanel.onClose = [this] { showSongPanel (false); };
@@ -250,23 +249,36 @@ void EscalaLabEditor::paint (juce::Graphics& g)
 
     // Luces de color detras del vidrio
     const float W = (float) getWidth(), H = (float) getHeight();
-    Theme::drawGlow (g, { W * 0.12f, 60.0f }, W * 0.35f, Theme::accentRoot.withAlpha (0.16f));
-    Theme::drawGlow (g, { W * 0.80f, 120.0f }, W * 0.30f, Theme::accent1.withAlpha (0.12f));
-    Theme::drawGlow (g, { W * 0.55f, H - 40.0f }, W * 0.40f, Theme::note.withAlpha (0.07f));
+    Theme::drawGlow (g, { W * 0.5f, 160.0f }, W * 0.45f, Theme::neon.withAlpha (0.035f));
 
     g.setColour (Theme::text);
     g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
-    g.drawText ("Escala Lab", 16, 8, 200, 30, juce::Justification::centredLeft);
+    if (logo.isValid())
+    {
+        // logo con un brillo verde suave detrás
+        Theme::drawGlow (g, { 34.0f, 25.0f }, 30.0f, Theme::neon.withAlpha (0.12f));
+        g.drawImageWithin (logo, 12, 3, 46, 42, juce::RectanglePlacement::centred);
+    }
+    g.setColour (Theme::text);
+    g.setFont (juce::FontOptions (21.0f, juce::Font::bold));
+    g.drawText ("MonoBoy-Lab", logo.isValid() ? 64 : 16, 8, 200, 30, juce::Justification::centredLeft);
 
     // Paneles de fondo
-    Theme::drawGlass (g, { 10.0f, 46.0f, W - 20.0f, 92.0f }, 16.0f);
-    Theme::drawGlass (g, { 10.0f, 144.0f, W - 20.0f, 108.0f }, 16.0f);
-    Theme::drawGlass (g, { 6.0f, 280.0f, W - 12.0f, H - 280.0f - 60.0f }, 14.0f, juce::Colours::white, 0.8f);
+    Theme::drawNeonPanel (g, { 12.0f, 48.0f, W - 24.0f, 90.0f }, 14.0f);
+    {
+        // panel del generador: vidrio oscuro sin borde fuerte (como tu ejemplo)
+        juce::Rectangle<float> gen { 12.0f, 146.0f, W - 24.0f, 104.0f };
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff0f1311), gen.getX(), gen.getY(), juce::Colour (0xff070908), gen.getX(), gen.getBottom(), false));
+        g.fillRoundedRectangle (gen, 14.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.06f));
+        g.drawRoundedRectangle (gen, 14.0f, 1.0f);
+    }
+    Theme::drawNeonPanel (g, { 9.0f, 283.0f, W - 18.0f, H - 283.0f - 63.0f }, 12.0f);
 
     // Leyenda de colores
     auto legend = [&] (int x, juce::Colour c, const juce::String& t)
     {
-        Theme::drawGlow (g, { x + 6.0f, 269.0f }, 10.0f, c.withAlpha (0.4f));
+        Theme::drawGlow (g, { x + 6.0f, 269.0f }, 9.0f, c.withAlpha (0.35f));
         g.setColour (c);
         g.fillEllipse ((float) x + 1.0f, 264.0f, 10.0f, 10.0f);
         g.setColour (Theme::textDim);
@@ -286,9 +298,9 @@ void EscalaLabEditor::resized()
 {
     const int w = getWidth();
 
-    bpmLabel.setBounds (w - 594, 10, 34, 24);
-    bpmSlider.setBounds (w - 560, 10, 155, 24);
-    followHostToggle.setBounds (w - 398, 10, 118, 24);
+    bpmLabel.setBounds (w - 572, 10, 34, 24);
+    bpmSlider.setBounds (w - 538, 10, 130, 24);
+    followHostToggle.setBounds (w - 402, 10, 112, 24);
     volumeLabel.setBounds (w - 260, 10, 60, 24);
     volumeSlider.setBounds (w - 200, 10, 180, 24);
 
@@ -335,8 +347,8 @@ void EscalaLabEditor::resized()
     saveButton.setBounds (w - 142, getHeight() - bottom + 6, 132, 36);
     tipLabel.setBounds (10, getHeight() - 20, w - 20, 18);
 
-    songButton.setBounds (156, 9, 158, 30);
-    soundBox.setBounds (322, 10, 178, 28);
+    songButton.setBounds (204, 9, 140, 30);
+    soundBox.setBounds (350, 10, 172, 28);
     songPanel.setBounds (6, 252, w - 12, getHeight() - 252 - 58);
 }
 

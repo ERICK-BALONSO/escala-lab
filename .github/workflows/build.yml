@@ -20,7 +20,7 @@ jobs:
       - name: Subir resultado
         uses: actions/upload-artifact@v4
         with:
-          name: EscalaLab-${{ matrix.os }}
+          name: MonoBoy-Lab-${{ matrix.os }}
           path: |
             build/EscalaLab_artefacts/Release/VST3
             build/EscalaLab_artefacts/Release/Standalone

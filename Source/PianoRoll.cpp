@@ -63,10 +63,12 @@ void PianoRoll::paint (juce::Graphics& g)
         const bool black = juce::MidiMessage::isMidiNoteBlack (pitch);
         {
             auto key = juce::Rectangle<float> (0.0f, (float) y, keyWidth - 7.0f, rowHeight - 1.0f);
-            const auto top = black ? juce::Colour (0xff1a1c22) : juce::Colour (0xffeef0f5);
-            const auto bot = black ? juce::Colour (0xff050608) : juce::Colour (0xffb9bec9);
-            g.setGradientFill (juce::ColourGradient (top, key.getX(), key.getY(), bot, key.getRight(), key.getY(), false));
-            g.fillRoundedRectangle (key, 2.0f);
+            const auto top = black ? juce::Colour (0xff3a403d) : juce::Colour (0xfff4f6f5);
+            const auto bot = black ? juce::Colour (0xff050605) : juce::Colour (0xffb5bbb8);
+            g.setGradientFill (juce::ColourGradient (top, key.getX(), key.getY(), bot, key.getX(), key.getBottom(), false));
+            g.fillRoundedRectangle (key.reduced (0.5f), 3.0f);
+            g.setColour (juce::Colours::white.withAlpha (black ? 0.18f : 0.6f));     // brillo de tecla
+            g.fillRoundedRectangle (key.reduced (2.0f, 1.0f).withHeight (key.getHeight() * 0.35f), 2.0f);
         }
 
         // marquita de color en la tecla si está en la escala
@@ -100,7 +102,8 @@ void PianoRoll::paint (juce::Graphics& g)
         const bool inScale = m1[(size_t) (n.pitch % 12)] || m2[(size_t) (n.pitch % 12)];
         juce::Rectangle<float> r ((float) (keyWidth + n.start * sw) + 1.0f, (float) yForPitch (n.pitch) + 1.0f,
                                   (float) (n.length * sw) - 2.0f, (float) rowHeight - 3.0f);
-        const auto c = (inScale ? Theme::note : Theme::noteOut).withMultipliedBrightness (0.65f + n.velocity / 360.0f);
+        const bool rootNote = n.pitch % 12 == root;
+        const auto c = (! inScale ? Theme::noteOut : (rootNote ? Theme::noteRoot : Theme::note)).withMultipliedBrightness (0.65f + n.velocity / 360.0f);
         g.setColour (c.withAlpha (0.18f));
         g.fillRoundedRectangle (r.expanded (2.0f), 5.0f);             // brillo alrededor
         g.setGradientFill (juce::ColourGradient (c.brighter (0.35f), r.getX(), r.getY(), c.darker (0.25f), r.getX(), r.getBottom(), false));

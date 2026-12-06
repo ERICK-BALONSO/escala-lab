@@ -1,4 +1,4 @@
-# Escala Lab
+# MonoBoy-Lab
 
 Plugin VST3 para FL Studio (y otros DAW) que te ayuda a hacer melodías sin saber teoría musical.
 
@@ -23,9 +23,9 @@ Plugin VST3 para FL Studio (y otros DAW) que te ayuda a hacer melodías sin sabe
 - Separa la canción en **Batería**, **Bajo** y **Melodía y acordes** (separación básica sin IA) para arrastrarlas a FL.
 
 ## Cómo usarlo en FL Studio
-1. Copia `Escala Lab.vst3` a `C:\Program Files\Common Files\VST3\`.
+1. Copia `MonoBoy-Lab.vst3` a `C:\Program Files\Common Files\VST3\`.
 2. En FL Studio: *Options > Manage plugins > Find more plugins*.
-3. Agrega **Escala Lab** como instrumento en el Channel Rack.
+3. Agrega **MonoBoy-Lab** como instrumento en el Channel Rack.
 4. Elige tu escala, dale **Generar melodías**, escucha las variaciones y arrastra la que te guste.
 5. Suelta el MIDI en otro instrumento (piano, synth, 808...) para probar sonidos.
 

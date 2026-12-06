@@ -1,70 +1,142 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
 
-// Diseño negro estilo "Liquid Glass": fondo casi negro con luces de color difusas,
-// y paneles de vidrio translúcido con brillo arriba y borde fino.
+// Diseño negro con vidrio y bordes verde neón (estilo de Erick).
 // Escala 1 = azul, Escala 2 = naranja, las dos = verde, tónica = morado.
 namespace Theme
 {
-    inline const juce::Colour bg         { 0xff050608 };
-    inline const juce::Colour panel      { 0xff101217 };
-    inline const juce::Colour text       { 0xfff2f4f8 };
-    inline const juce::Colour textDim    { 0xff8c93a1 };
+    inline const juce::Colour bg         { 0xff050706 };
+    inline const juce::Colour panel      { 0xff0d110f };
+    inline const juce::Colour text       { 0xfff0f4f1 };
+    inline const juce::Colour textDim    { 0xff8a948e };
 
-    inline const juce::Colour rollBg     { 0xff08090c };
-    inline const juce::Colour rowOut     { 0xff08090c };
-    inline const juce::Colour rowScale1  { 0xff0f1b2b };
+    inline const juce::Colour neon       { 0xff3cff6a };   // verde principal
+    inline const juce::Colour neonDark   { 0xff17a83a };
+
+    inline const juce::Colour rollBg     { 0xff070908 };
+    inline const juce::Colour rowOut     { 0xff070908 };
+    inline const juce::Colour rowScale1  { 0xff0e1a2a };
     inline const juce::Colour rowScale2  { 0xff241a10 };
-    inline const juce::Colour rowBoth    { 0xff0f2219 };
-    inline const juce::Colour rowRoot    { 0xff1f1838 };
+    inline const juce::Colour rowBoth    { 0xff0d2216 };
+    inline const juce::Colour rowRoot    { 0xff1e1736 };
 
-    inline const juce::Colour accent1    { 0xff5aaeff };
+    inline const juce::Colour accent1    { 0xff4aa8ff };
     inline const juce::Colour accent2    { 0xffffa451 };
-    inline const juce::Colour accentBoth { 0xff5ce0a0 };
-    inline const juce::Colour accentRoot { 0xffb894ff };
+    inline const juce::Colour accentBoth { 0xff3cff6a };
+    inline const juce::Colour accentRoot { 0xffa98bff };
 
-    inline const juce::Colour gridLine   { 0xff111319 };
-    inline const juce::Colour beatLine   { 0xff1c2029 };
-    inline const juce::Colour barLine    { 0xff3a4152 };
+    inline const juce::Colour gridLine   { 0xff101412 };
+    inline const juce::Colour beatLine   { 0xff1a201d };
+    inline const juce::Colour barLine    { 0xff3a4a42 };
 
     inline const juce::Colour note       { 0xff6ee7f0 };
+    inline const juce::Colour noteRoot   { 0xffa98bff };
     inline const juce::Colour noteOut    { 0xffff6584 };
     inline const juce::Colour playhead   { 0xffffe680 };
 
-    // Panel de vidrio: relleno translúcido + brillo superior + borde luminoso.
+    // Vidrio: relleno translúcido + reflejo arriba + borde fino.
     inline void drawGlass (juce::Graphics& g, juce::Rectangle<float> r, float radius,
                            juce::Colour tint = juce::Colours::white, float strength = 1.0f)
     {
-        // sombra suave debajo
-        g.setColour (juce::Colours::black.withAlpha (0.35f * strength));
-        g.fillRoundedRectangle (r.translated (0.0f, 3.0f).expanded (1.0f), radius + 1.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.4f * juce::jmin (1.0f, strength)));
+        g.fillRoundedRectangle (r.translated (0.0f, 2.5f).expanded (1.0f), radius + 1.0f);
 
-        // cuerpo del vidrio
-        juce::ColourGradient body (tint.withAlpha (0.10f * strength), r.getX(), r.getY(),
-                                   tint.withAlpha (0.035f * strength), r.getX(), r.getBottom(), false);
+        juce::ColourGradient body (tint.withAlpha (juce::jmin (1.0f, 0.10f * strength)), r.getX(), r.getY(),
+                                   tint.withAlpha (juce::jmin (1.0f, 0.035f * strength)), r.getX(), r.getBottom(), false);
         g.setGradientFill (body);
         g.fillRoundedRectangle (r, radius);
 
-        // reflejo en la mitad de arriba
         auto top = r.withHeight (juce::jmin (r.getHeight() * 0.5f, 40.0f)).reduced (1.0f, 1.0f);
-        juce::ColourGradient shine (juce::Colours::white.withAlpha (0.09f * strength), top.getX(), top.getY(),
+        juce::ColourGradient shine (juce::Colours::white.withAlpha (0.10f), top.getX(), top.getY(),
                                     juce::Colours::white.withAlpha (0.0f), top.getX(), top.getBottom(), false);
         g.setGradientFill (shine);
-        g.fillRoundedRectangle (top, radius - 1.0f);
+        g.fillRoundedRectangle (top, juce::jmax (1.0f, radius - 1.0f));
 
-        // borde: más brillante arriba, se desvanece abajo
-        juce::ColourGradient edge (juce::Colours::white.withAlpha (0.28f * strength), r.getX(), r.getY(),
-                                   juce::Colours::white.withAlpha (0.04f * strength), r.getX(), r.getBottom(), false);
+        juce::ColourGradient edge (juce::Colours::white.withAlpha (0.26f), r.getX(), r.getY(),
+                                   juce::Colours::white.withAlpha (0.04f), r.getX(), r.getBottom(), false);
         g.setGradientFill (edge);
         g.drawRoundedRectangle (r.reduced (0.5f), radius, 1.0f);
     }
 
-    // Luz de color difusa para el fondo (lo que se "ve a través" del vidrio).
+    // Luz de color difusa.
     inline void drawGlow (juce::Graphics& g, juce::Point<float> c, float radius, juce::Colour col)
     {
         juce::ColourGradient grad (col, c.x, c.y, col.withAlpha (0.0f), c.x + radius, c.y, true);
         g.setGradientFill (grad);
         g.fillEllipse (c.x - radius, c.y - radius, radius * 2.0f, radius * 2.0f);
+    }
+
+    // Borde que brilla (resplandor de neón alrededor de un rectángulo redondeado).
+    inline void drawNeonRim (juce::Graphics& g, juce::Rectangle<float> r, float radius, juce::Colour c, float intensity = 1.0f)
+    {
+        for (int i = 4; i >= 1; --i)
+        {
+            g.setColour (c.withAlpha (0.045f * intensity * (5 - i)));
+            g.drawRoundedRectangle (r.expanded ((float) i * 1.6f), radius + i * 1.6f, 2.2f);
+        }
+        g.setColour (c.withAlpha (juce::jmin (1.0f, 0.85f * intensity)));
+        g.drawRoundedRectangle (r, radius, 1.6f);
+        g.setColour (juce::Colours::white.withAlpha (0.35f * intensity));
+        g.drawLine (r.getX() + radius, r.getY() + 0.5f, r.getRight() - radius, r.getY() + 0.5f, 0.8f);
+    }
+
+    // Panel principal: vidrio oscuro con borde verde neón y un reflejo diagonal.
+    inline void drawNeonPanel (juce::Graphics& g, juce::Rectangle<float> r, float radius, float intensity = 1.0f)
+    {
+        g.setColour (juce::Colours::black.withAlpha (0.5f));
+        g.fillRoundedRectangle (r.translated (0, 3), radius);
+        juce::ColourGradient body (juce::Colour (0xff121815), r.getX(), r.getY(), juce::Colour (0xff070a08), r.getX(), r.getBottom(), false);
+        g.setGradientFill (body);
+        g.fillRoundedRectangle (r, radius);
+
+        juce::Path sheen;
+        sheen.startNewSubPath (r.getX() + r.getWidth() * 0.42f, r.getY());
+        sheen.lineTo (r.getX() + r.getWidth() * 0.62f, r.getY());
+        sheen.lineTo (r.getX() + r.getWidth() * 0.80f, r.getY() + r.getHeight() * 0.55f);
+        sheen.lineTo (r.getX() + r.getWidth() * 0.60f, r.getY() + r.getHeight() * 0.55f);
+        sheen.closeSubPath();
+        g.saveState();
+        juce::Path clip; clip.addRoundedRectangle (r, radius);
+        g.reduceClipRegion (clip);
+        g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.045f), r.getX() + r.getWidth() * 0.5f, r.getY(),
+                                                 juce::Colours::white.withAlpha (0.0f), r.getX() + r.getWidth() * 0.7f, r.getY() + r.getHeight() * 0.55f, false));
+        g.fillPath (sheen);
+        g.restoreState();
+
+        drawNeonRim (g, r, radius, neon, intensity);
+    }
+
+    // Botón píldora oscuro y brillante. on = relleno verde.
+    inline void drawPill (juce::Graphics& g, juce::Rectangle<float> r, float radius, bool on, bool hover, bool down,
+                          juce::Colour onColour = neon)
+    {
+        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.fillRoundedRectangle (r.translated (0, 2.5f), radius);
+
+        if (on)
+        {
+            drawGlow (g, r.getCentre(), r.getWidth() * 0.75f, onColour.withAlpha (0.28f));
+            g.setGradientFill (juce::ColourGradient (onColour.brighter (0.25f), r.getX(), r.getY(),
+                                                     onColour.darker (0.55f), r.getX(), r.getBottom(), false));
+        }
+        else
+            g.setGradientFill (juce::ColourGradient (juce::Colour (down ? 0xff101412 : 0xff252b28), r.getX(), r.getY(),
+                                                     juce::Colour (0xff0a0d0b), r.getX(), r.getBottom(), false));
+        g.fillRoundedRectangle (r, radius);
+
+        auto top = r.reduced (2.0f, 1.5f).withHeight (r.getHeight() * 0.45f);
+        g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (on ? 0.45f : 0.16f), top.getX(), top.getY(),
+                                                 juce::Colours::white.withAlpha (0.0f), top.getX(), top.getBottom(), false));
+        g.fillRoundedRectangle (top, radius * 0.8f);
+
+        const auto rim = on ? onColour.brighter (0.4f) : neon;
+        g.setColour (rim.withAlpha (on ? 0.9f : (hover ? 0.65f : 0.32f)));
+        g.drawRoundedRectangle (r.reduced (0.5f), radius, 1.2f);
+        if (! on && hover)
+        {
+            g.setColour (neon.withAlpha (0.12f));
+            g.drawRoundedRectangle (r.expanded (1.5f), radius + 1.5f, 2.0f);
+        }
     }
 
     class GlassLookAndFeel : public juce::LookAndFeel_V4
@@ -74,42 +146,27 @@ namespace Theme
         {
             setColour (juce::ComboBox::textColourId, text);
             setColour (juce::ComboBox::arrowColourId, textDim);
-            setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xf0101217));
+            setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xf20b0f0d));
             setColour (juce::PopupMenu::textColourId, text);
-            setColour (juce::PopupMenu::highlightedBackgroundColourId, accentRoot.withAlpha (0.35f));
+            setColour (juce::PopupMenu::highlightedBackgroundColourId, accentRoot.withAlpha (0.45f));
             setColour (juce::PopupMenu::highlightedTextColourId, juce::Colours::white);
             setColour (juce::TextButton::textColourOffId, text);
             setColour (juce::TextButton::textColourOnId, juce::Colours::white);
             setColour (juce::Slider::textBoxTextColourId, text);
-            setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::white.withAlpha (0.15f));
-            setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::white.withAlpha (0.04f));
+            setColour (juce::Slider::textBoxOutlineColourId, neon.withAlpha (0.35f));
+            setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::black.withAlpha (0.4f));
             setColour (juce::ScrollBar::thumbColourId, juce::Colours::white.withAlpha (0.25f));
             setColour (juce::ResizableWindow::backgroundColourId, bg);
+            setColour (juce::TooltipWindow::backgroundColourId, juce::Colour (0xf0101412));
+            setColour (juce::TooltipWindow::textColourId, text);
+            setColour (juce::TooltipWindow::outlineColourId, neon.withAlpha (0.5f));
         }
 
-        void drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&,
-                                   bool over, bool down) override
+        void drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down) override
         {
-            auto r = b.getLocalBounds().toFloat().reduced (1.5f);
-            const bool on = b.getToggleState();
-            const auto tint = b.findColour (juce::TextButton::buttonOnColourId);
-            const auto base = b.findColour (juce::TextButton::buttonColourId);
-            const bool tinted = b.getProperties().contains ("glassTint");
-
-            if (on || tinted)
-            {
-                const auto c = on ? tint : base;
-                drawGlow (g, r.getCentre(), r.getWidth() * 0.6f, c.withAlpha (on ? 0.28f : 0.22f));
-                drawGlass (g, r, r.getHeight() * 0.32f, c, on ? 3.2f : 3.0f);
-            }
-            else
-                drawGlass (g, r, r.getHeight() * 0.32f, juce::Colours::white, 1.0f);
-
-            if (over || down)
-            {
-                g.setColour (juce::Colours::white.withAlpha (down ? 0.10f : 0.05f));
-                g.fillRoundedRectangle (r, r.getHeight() * 0.32f);
-            }
+            auto r = b.getLocalBounds().toFloat().reduced (3.0f);
+            drawPill (g, r, juce::jmin (r.getHeight() * 0.42f, 14.0f), b.getToggleState(), over, down,
+                      b.findColour (juce::TextButton::buttonOnColourId));
         }
 
         juce::Font getTextButtonFont (juce::TextButton&, int h) override
@@ -119,23 +176,28 @@ namespace Theme
 
         void drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box) override
         {
-            auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced (1.0f);
-            drawGlass (g, r, 8.0f, juce::Colours::white, box.isMouseOver (true) ? 1.4f : 1.0f);
+            auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced (1.5f);
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xff1c221f), 0, 0, juce::Colour (0xff0b0e0c), 0, (float) h, false));
+            g.fillRoundedRectangle (r, 7.0f);
+            g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.09f), 0, 0, juce::Colours::white.withAlpha (0.0f), 0, h * 0.5f, false));
+            g.fillRoundedRectangle (r.withHeight (h * 0.5f), 7.0f);
+            g.setColour (neon.withAlpha (box.isMouseOver (true) ? 0.6f : 0.3f));
+            g.drawRoundedRectangle (r, 7.0f, 1.1f);
 
             juce::Path arrow;
             const float ax = w - 20.0f, ay = h * 0.5f;
-            arrow.startNewSubPath (ax - 4.0f, ay - 2.0f);
+            arrow.startNewSubPath (ax - 5.0f, ay - 2.5f);
             arrow.lineTo (ax, ay + 2.5f);
-            arrow.lineTo (ax + 4.0f, ay - 2.0f);
-            g.setColour (textDim);
+            arrow.lineTo (ax + 5.0f, ay - 2.5f);
+            g.setColour (text.withAlpha (0.8f));
             g.strokePath (arrow, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
 
         void drawPopupMenuBackground (juce::Graphics& g, int w, int h) override
         {
-            g.fillAll (juce::Colour (0xf20b0c10));
-            g.setColour (juce::Colours::white.withAlpha (0.12f));
-            g.drawRect (0, 0, w, h);
+            g.fillAll (juce::Colour (0xf50a0d0b));
+            g.setColour (neon.withAlpha (0.7f));
+            g.drawRoundedRectangle (1.0f, 1.0f, w - 2.0f, h - 2.0f, 8.0f, 1.5f);
         }
 
         void drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float, float,
@@ -143,40 +205,47 @@ namespace Theme
         {
             const float cy = y + h * 0.5f;
             auto track = juce::Rectangle<float> ((float) x, cy - 2.5f, (float) w, 5.0f);
-            g.setColour (juce::Colours::white.withAlpha (0.07f));
-            g.fillRoundedRectangle (track, 2.5f);
             g.setColour (juce::Colours::white.withAlpha (0.10f));
-            g.drawRoundedRectangle (track, 2.5f, 0.8f);
+            g.fillRoundedRectangle (track, 2.5f);
 
-            const auto c = s.findColour (juce::Slider::thumbColourId);
+            const auto c = s.isEnabled() ? neon : textDim;
             auto fill = track.withRight (pos);
-            juce::ColourGradient grad (c.withAlpha (0.35f), fill.getX(), cy, c, fill.getRight(), cy, false);
-            g.setGradientFill (grad);
+            g.setColour (c.withAlpha (0.25f));
+            g.fillRoundedRectangle (fill.expanded (0, 2.0f), 4.0f);
+            g.setGradientFill (juce::ColourGradient (c.darker (0.3f), fill.getX(), cy, c, fill.getRight(), cy, false));
             g.fillRoundedRectangle (fill, 2.5f);
 
-            // perilla de vidrio con brillo de color
-            drawGlow (g, { pos, cy }, 14.0f, c.withAlpha (0.35f));
-            auto knob = juce::Rectangle<float> (16.0f, 16.0f).withCentre ({ pos, cy });
-            drawGlass (g, knob, 8.0f, c, 2.5f);
-            g.setColour (juce::Colours::white.withAlpha (0.9f));
-            g.fillEllipse (knob.reduced (5.0f));
+            auto knob = juce::Rectangle<float> (15.0f, 15.0f).withCentre ({ pos, cy });
+            g.setColour (juce::Colours::black.withAlpha (0.5f));
+            g.fillEllipse (knob.translated (0, 1.5f));
+            g.setGradientFill (juce::ColourGradient (juce::Colours::white, knob.getX(), knob.getY(), juce::Colour (0xffb8c0bb), knob.getX(), knob.getBottom(), false));
+            g.fillEllipse (knob);
+            g.setColour (juce::Colour (0xff1a1f1c));
+            g.fillEllipse (knob.reduced (4.5f));
         }
 
         void drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool) override
         {
             const float h = (float) b.getHeight();
-            auto pill = juce::Rectangle<float> (2.0f, h * 0.5f - 9.0f, 34.0f, 18.0f);
+            auto pill = juce::Rectangle<float> (2.0f, h * 0.5f - 9.0f, 36.0f, 18.0f);
             const bool on = b.getToggleState();
-            const auto c = b.findColour (juce::ToggleButton::tickColourId);
-            if (on) drawGlow (g, pill.getCentre(), 26.0f, c.withAlpha (0.25f));
-            drawGlass (g, pill, 9.0f, on ? c : juce::Colours::white, on ? 2.5f : (over ? 1.4f : 1.0f));
+            if (on)
+            {
+                drawGlow (g, pill.getCentre(), 26.0f, neon.withAlpha (0.25f));
+                g.setGradientFill (juce::ColourGradient (neon.brighter (0.1f), pill.getX(), pill.getY(), neonDark, pill.getX(), pill.getBottom(), false));
+            }
+            else
+                g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2a302d), pill.getX(), pill.getY(), juce::Colour (0xff121513), pill.getX(), pill.getBottom(), false));
+            g.fillRoundedRectangle (pill, 9.0f);
+            g.setColour (on ? neon : juce::Colours::white.withAlpha (over ? 0.35f : 0.2f));
+            g.drawRoundedRectangle (pill, 9.0f, 1.0f);
             auto knob = juce::Rectangle<float> (14.0f, 14.0f).withCentre ({ on ? pill.getRight() - 9.0f : pill.getX() + 9.0f, pill.getCentreY() });
-            g.setColour (on ? juce::Colours::white : juce::Colours::white.withAlpha (0.6f));
+            g.setColour (juce::Colours::white.withAlpha (on ? 1.0f : 0.7f));
             g.fillEllipse (knob);
 
             g.setColour (b.findColour (juce::ToggleButton::textColourId));
             g.setFont (juce::FontOptions (13.0f));
-            g.drawText (b.getButtonText(), 44, 0, b.getWidth() - 44, b.getHeight(), juce::Justification::centredLeft);
+            g.drawText (b.getButtonText(), 46, 0, b.getWidth() - 46, b.getHeight(), juce::Justification::centredLeft);
         }
     };
 }

@@ -12,7 +12,14 @@ void StemChip::paint (juce::Graphics& g)
     auto r = getLocalBounds().toFloat().reduced (2.0f);
     const bool ready = file.existsAsFile();
     if (ready && hover) Theme::drawGlow (g, r.getCentre(), r.getWidth() * 0.6f, colour.withAlpha (0.25f));
-    Theme::drawGlass (g, r, 12.0f, ready ? colour : juce::Colours::white, ready ? (hover ? 3.0f : 2.0f) : 0.6f);
+    g.setGradientFill (juce::ColourGradient (colour.withAlpha (ready ? 0.30f : 0.08f), r.getX(), r.getY(),
+                                             colour.withAlpha (ready ? 0.10f : 0.03f), r.getX(), r.getBottom(), false));
+    g.fillRoundedRectangle (r, 10.0f);
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.12f), r.getX(), r.getY(),
+                                             juce::Colours::white.withAlpha (0.0f), r.getX(), r.getCentreY(), false));
+    g.fillRoundedRectangle (r.reduced (2.0f, 1.0f).withHeight (r.getHeight() * 0.45f), 8.0f);
+    g.setColour (colour.withAlpha (ready ? (hover ? 1.0f : 0.75f) : 0.25f));
+    g.drawRoundedRectangle (r, 10.0f, 1.4f);
 
     g.setColour (ready ? Theme::text : Theme::textDim);
     g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
@@ -34,8 +41,7 @@ void StemChip::mouseDrag (const juce::MouseEvent& e)
 // ================= SongPanel =================
 SongPanel::SongPanel (EscalaLabProcessor& p) : proc (p)
 {
-    useAllButton.setColour (juce::TextButton::buttonColourId, Theme::accentRoot);
-    useAllButton.getProperties().set ("glassTint", true);
+
 
     useAllButton.onClick = [this]
     {
@@ -158,17 +164,27 @@ void SongPanel::mouseUp (const juce::MouseEvent& e)
 void SongPanel::paint (juce::Graphics& g)
 {
     auto area = getLocalBounds().toFloat();
-    g.setColour (Theme::bg.withAlpha (0.92f));
+    g.setColour (Theme::bg);
     g.fillRoundedRectangle (area, 14.0f);
-    Theme::drawGlow (g, { area.getWidth() * 0.25f, area.getHeight() * 0.4f }, area.getWidth() * 0.35f, Theme::accentRoot.withAlpha (0.10f));
-    Theme::drawGlow (g, { area.getWidth() * 0.8f, area.getHeight() * 0.7f }, area.getWidth() * 0.3f, Theme::accent1.withAlpha (0.08f));
-    Theme::drawGlass (g, area, 14.0f, juce::Colours::white, 0.9f);
+
+    const auto& a = proc.lastAnalysis;
+    const bool showResult = ! isBusy() && a.ok;
+    const float W = area.getWidth(), H = area.getHeight();
+    const float split = W * 0.5f;
+
+    if (showResult)
+    {
+        // tarjeta izquierda (resultado) y dos tarjetas a la derecha
+        Theme::drawNeonPanel (g, { 8.0f, 8.0f, split - 8.0f, H - 16.0f }, 14.0f);
+        Theme::drawNeonPanel (g, { split + 34.0f, 50.0f, W - split - 44.0f, 88.0f }, 14.0f);
+        Theme::drawNeonPanel (g, { split + 34.0f, 152.0f, W - split - 44.0f, H - 160.0f }, 14.0f);
+    }
+    else
+        Theme::drawNeonPanel (g, area.reduced (8.0f), 14.0f);
 
     g.setColour (Theme::text);
     g.setFont (juce::FontOptions (17.0f, juce::Font::bold));
-    g.drawText ("Lector de canciones", 20, 12, 400, 26, juce::Justification::centredLeft);
-
-    const auto& a = proc.lastAnalysis;
+    g.drawText ("Lector de canciones", 22, 14, 400, 26, juce::Justification::centredLeft);
 
     // ---- Analizando ----
     if (isBusy())
@@ -183,10 +199,10 @@ void SongPanel::paint (juce::Graphics& g)
         g.setFont (juce::FontOptions (12.0f));
         g.drawText (analyzingName, c.removeFromTop (20), juce::Justification::centred);
         auto bar = c.removeFromTop (22).reduced (0, 4);
-        Theme::drawGlass (g, bar, 7.0f);
+        Theme::drawPill (g, bar, 7.0f, false, false, false);
         auto fill = bar.withWidth (juce::jmax (14.0f, bar.getWidth() * shownProgress));
-        Theme::drawGlow (g, fill.getTopRight().translated (0, 7), 30.0f, Theme::accentRoot.withAlpha (0.3f));
-        g.setGradientFill (juce::ColourGradient (Theme::accent1, fill.getX(), 0, Theme::accentRoot, fill.getRight(), 0, false));
+        Theme::drawGlow (g, fill.getTopRight().translated (0, 7), 30.0f, Theme::neon.withAlpha (0.3f));
+        g.setGradientFill (juce::ColourGradient (Theme::neonDark, fill.getX(), 0, Theme::neon, fill.getRight(), 0, false));
         g.fillRoundedRectangle (fill.reduced (1.5f), 6.0f);
         return;
     }
@@ -195,12 +211,12 @@ void SongPanel::paint (juce::Graphics& g)
     if (! a.ok)
     {
         auto drop = area.reduced (40.0f, 56.0f);
-        Theme::drawGlass (g, drop, 18.0f, Theme::accentRoot, 1.4f);
+        Theme::drawGlass (g, drop, 18.0f, Theme::neon, 0.8f);
         const float dash[] = { 8.0f, 6.0f };
         juce::Path pth, dashed;
         pth.addRoundedRectangle (drop.reduced (6.0f), 14.0f);
         juce::PathStrokeType (1.2f).createDashedStroke (dashed, pth, dash, 2);
-        g.setColour (Theme::accentRoot.withAlpha (0.6f));
+        g.setColour (Theme::neon.withAlpha (0.6f));
         g.fillPath (dashed);
 
         g.setColour (Theme::text);
@@ -231,7 +247,7 @@ void SongPanel::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (30.0f, juce::Font::bold));
     g.drawText (SongAnalyzer::keyName (a.root, a.minor), x0, 60, 330, 40, juce::Justification::centredLeft);
     g.setFont (juce::FontOptions (30.0f, juce::Font::bold));
-    g.setColour (Theme::playhead);
+    g.setColour (Theme::neon);
     g.drawText (juce::String (a.bpm, a.bpm == std::round (a.bpm) ? 0 : 1) + " BPM", x0, 136, 200, 40, juce::Justification::centredLeft);
 
     const int rel = a.minor ? (a.root + 3) % 12 : (a.root + 9) % 12;
@@ -259,31 +275,43 @@ void SongPanel::paint (juce::Graphics& g)
         auto full = juce::Rectangle<float> (bx, by, bw, bh);
         g.setColour (juce::Colours::white.withAlpha (0.04f));
         g.fillRoundedRectangle (full, 5.0f);
-        const auto col = pc == a.root ? Theme::accentRoot : (mask[(size_t) pc] ? Theme::accent1 : Theme::noteOut.withAlpha (0.5f));
-        auto bar = full.withTop (by + bh * (1.0f - juce::jlimit (0.05f, 1.0f, v)));
-        g.setGradientFill (juce::ColourGradient (col.brighter (0.3f), bar.getX(), bar.getY(), col.darker (0.4f), bar.getX(), bar.getBottom(), false));
-        g.fillRoundedRectangle (bar, 5.0f);
+        const auto col = pc == a.root ? Theme::neon : (mask[(size_t) pc] ? Theme::accent1 : juce::Colour (0xff59605c));
+        auto bar = full.withTop (by + bh * (1.0f - juce::jlimit (0.06f, 1.0f, v)));
+        if (mask[(size_t) pc]) Theme::drawGlow (g, bar.getCentre(), bw * 0.8f, col.withAlpha (0.18f));
+        Theme::drawPill (g, bar, 5.0f, true, false, false, col);
         g.setColour (mask[(size_t) pc] ? Theme::text : Theme::textDim);
         g.drawText (solfege[pc], (int) bx, (int) (by + bh + 2), (int) bw, 16, juce::Justification::centred);
     }
     g.setColour (Theme::textDim);
-    g.drawText ("Notas que mas suenan en tu cancion (azul = en la escala)", x0, (int) (by + bh + 18), 460, 16, juce::Justification::centredLeft);
+    g.drawText ("Notas que mas suenan en tu cancion (verde = tonica, azul = en la escala)", x0, (int) (by + bh + 18), 460, 16, juce::Justification::centredLeft);
 
     // Ritmo detectado
     const float ry = by + bh + 44.0f, cw = 20.0f;
     g.drawText ("Ritmo principal:", x0, (int) ry, 110, 22, juce::Justification::centredLeft);
     for (int i = 0; i < 16; ++i)
     {
-        auto cell = juce::Rectangle<float> ((float) x0 + 112 + i * (cw + 3), ry, cw, 22.0f);
-        if (a.rhythm[(size_t) i]) Theme::drawGlass (g, cell, 5.0f, Theme::accentBoth, 5.0f);
-        else Theme::drawGlass (g, cell, 5.0f, juce::Colours::white, i % 4 == 0 ? 1.3f : 0.7f);
+        auto cell = juce::Rectangle<float> ((float) x0 + 112 + i * (cw + 3), ry, cw, cw);
+        if (a.rhythm[(size_t) i])
+        {
+            const auto c = i % 4 == 0 ? Theme::neon : Theme::accent1;
+            Theme::drawGlow (g, cell.getCentre(), cw, c.withAlpha (0.3f));
+            g.setGradientFill (juce::ColourGradient (c.brighter (0.5f), cell.getX(), cell.getY(), c.darker (0.5f), cell.getX(), cell.getBottom(), false));
+            g.fillEllipse (cell);
+            g.setColour (juce::Colours::white.withAlpha (0.55f));
+            g.fillEllipse (cell.reduced (cw * 0.25f, cw * 0.12f).withHeight (cw * 0.3f));
+        }
+        else
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.06f));
+            g.fillRoundedRectangle (cell, 4.0f);
+        }
     }
 
     // títulos de la derecha
-    const int rx = getWidth() / 2 + 40;
+    const int rx = getWidth() / 2 + 46;
     g.setColour (Theme::text);
     g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
-    g.drawText ("Pasalo a tu plugin", rx, 44, 300, 20, juce::Justification::centredLeft);
+    g.drawText ("Pasalo a tu plugin", rx, 56, 300, 20, juce::Justification::centredLeft);
     g.drawText ("Pistas separadas (arrastralas a FL)", rx, 160, 360, 20, juce::Justification::centredLeft);
     g.setColour (Theme::textDim);
     g.setFont (juce::FontOptions (11.0f));
@@ -292,17 +320,17 @@ void SongPanel::paint (juce::Graphics& g)
 
 void SongPanel::resized()
 {
-    closeButton.setBounds (getWidth() - 100, 10, 86, 30);
     swapButton.setBounds (22 + 330, 66, 150, 30);
     cancelButton.setBounds (getWidth() / 2 - 60, getHeight() / 2 + 60, 120, 32);
 
-    const int rx = getWidth() / 2 + 40, rw = getWidth() - rx - 20;
-    useAllButton.setBounds (rx, 68, 140, 38);
-    const int bw = (rw - 150) / 3;
-    useKeyButton.setBounds (rx + 150, 68, bw - 6, 38);
-    useBpmButton.setBounds (rx + 150 + bw, 68, bw - 6, 38);
-    useRhythmButton.setBounds (rx + 150 + bw * 2, 68, bw - 6, 38);
-    appliedLabel.setBounds (rx, 110, rw, 20);
+    const int rx = getWidth() / 2 + 46, rw = getWidth() - rx - 22;
+    closeButton.setBounds (getWidth() - 104, 8, 92, 34);
+    useAllButton.setBounds (rx, 80, 140, 40);
+    const int bw = (rw - 146) / 3;
+    useKeyButton.setBounds (rx + 146, 80, bw - 4, 40);
+    useBpmButton.setBounds (rx + 146 + bw, 80, bw - 4, 40);
+    useRhythmButton.setBounds (rx + 146 + bw * 2, 80, bw - 4, 40);
+    appliedLabel.setBounds (rx, 120, rw, 18);
 
     const int cw = (rw - 12) / 3;
     drumsChip.setBounds (rx, 184, cw, 56);

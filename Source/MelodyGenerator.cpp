@@ -369,7 +369,7 @@ bool MelodyGenerator::writeMidiFile (const Pattern& p, double bpm, const juce::F
     juce::MidiMessageSequence seq;
     seq.addEvent (juce::MidiMessage::tempoMetaEvent ((int) (60000000.0 / juce::jmax (20.0, bpm))), 0);
     seq.addEvent (juce::MidiMessage::timeSignatureMetaEvent (4, 4), 0);
-    seq.addEvent (juce::MidiMessage::textMetaEvent (3, "Escala Lab"), 0);
+    seq.addEvent (juce::MidiMessage::textMetaEvent (3, "MonoBoy-Lab"), 0);
 
     for (const auto& n : p.notes)
     {

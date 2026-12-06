@@ -153,7 +153,7 @@ juce::File EscalaLabProcessor::exportMidiToTempFile()
     const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("EscalaLab");
     dir.createDirectory();
 
-    juce::String name = "EscalaLab_" + Scales::shortNoteName (getRoot() + 12).dropLastCharacters (1) + "_"
+    juce::String name = "MonoBoy_" + Scales::shortNoteName (getRoot() + 12).dropLastCharacters (1) + "_"
                         + juce::String (Scales::all()[(size_t) getScale1()].name).removeCharacters (" ()")
                         + "_v" + juce::String (getSelectedVariation() + 1) + ".mid";
     const auto file = dir.getChildFile (name);

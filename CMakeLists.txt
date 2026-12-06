@@ -17,11 +17,11 @@ else()
 endif()
 
 juce_add_plugin(EscalaLab
-    COMPANY_NAME "EscalaLab"
+    COMPANY_NAME "MonoBoy"
     BUNDLE_ID "com.escalalab.plugin"
     PLUGIN_MANUFACTURER_CODE Eslb
     PLUGIN_CODE EsLb
-    PRODUCT_NAME "Escala Lab"
+    PRODUCT_NAME "MonoBoy-Lab"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT TRUE
@@ -30,6 +30,8 @@ juce_add_plugin(EscalaLab
     COPY_PLUGIN_AFTER_BUILD FALSE
     VST3_CATEGORIES Instrument Generator
     FORMATS VST3 Standalone)
+
+juce_add_binary_data(EscalaLabAssets SOURCES Assets/logo.png)
 
 target_sources(EscalaLab PRIVATE
     Source/PluginProcessor.cpp
@@ -47,7 +49,7 @@ target_compile_definitions(EscalaLab PUBLIC
     JUCE_USE_MP3AUDIOFORMAT=1)
 
 target_link_libraries(EscalaLab
-    PRIVATE juce::juce_audio_utils juce::juce_audio_processors juce::juce_dsp
+    PRIVATE EscalaLabAssets juce::juce_audio_utils juce::juce_audio_processors juce::juce_dsp
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
 
 # Pruebas (opcional): cmake -DESCALALAB_TESTS=ON
@@ -57,5 +59,5 @@ if(ESCALALAB_TESTS)
     target_sources(EscalaLabTests PRIVATE Tests/Tests.cpp
         Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/PianoRoll.cpp Source/MelodyGenerator.cpp Source/SongAnalyzer.cpp Source/SongPanel.cpp)
     target_compile_definitions(EscalaLabTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1)
-    target_link_libraries(EscalaLabTests PRIVATE juce::juce_audio_utils juce::juce_audio_processors juce::juce_dsp juce::juce_recommended_config_flags)
+    target_link_libraries(EscalaLabTests PRIVATE EscalaLabAssets juce::juce_audio_utils juce::juce_audio_processors juce::juce_dsp juce::juce_recommended_config_flags)
 endif()
