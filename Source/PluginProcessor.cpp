@@ -76,6 +76,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout EscalaLabProcessor::createLa
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "jumps", 1 }, "Saltos", 0.0f, 1.0f, 0.3f));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "useRhythm", 1 }, "Usar mi ritmo", false));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "volume", 1 }, "Volumen", 0.0f, 1.0f, 0.7f));
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "style", 1 }, "Estilo", Styles::names(), Styles::sorpresa));
+    l.add (std::make_unique<AudioParameterInt> (ParameterID { "bpm", 1 }, "BPM", 40, 220, 120));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "followHost", 1 }, "Seguir tempo de FL", true));
     return l;
 }
 
@@ -127,10 +130,15 @@ void EscalaLabProcessor::generateVariations()
     s.jumps = params.getRawParameterValue ("jumps")->load();
     s.useRhythm = params.getRawParameterValue ("useRhythm")->load() > 0.5f;
     s.rhythm = getRhythm();
+    const int style = (int) params.getRawParameterValue ("style")->load();
 
     std::array<Pattern, numVariations> fresh;
     for (int i = 0; i < numVariations; ++i)
+    {
+        // "Sorpresa": cada variación con un estilo distinto
+        s.style = style >= Styles::sorpresa ? (i + (int) (nextSeed % Styles::numStyles)) % Styles::numStyles : style;
         fresh[(size_t) i] = MelodyGenerator::generate (s, nextSeed + i * 7919);
+    }
     nextSeed += 104729;
 
     {
@@ -138,7 +146,14 @@ void EscalaLabProcessor::generateVariations()
         variations = fresh;
     }
     selected = 0;
+    resetPreview = true;
     ++patternVersion;
+}
+
+double EscalaLabProcessor::getEffectiveBpm() const
+{
+    const bool follow = params.getRawParameterValue ("followHost")->load() > 0.5f;
+    return (follow && hostHasBpm.load()) ? hostBpm.load() : (double) params.getRawParameterValue ("bpm")->load();
 }
 
 void EscalaLabProcessor::selectVariation (int i)
@@ -195,7 +210,7 @@ juce::File EscalaLabProcessor::exportMidiToTempFile()
                         + juce::String (Scales::all()[(size_t) getScale1()].name).removeCharacters (" ()")
                         + "_v" + juce::String (getSelectedVariation() + 1) + ".mid";
     const auto file = dir.getChildFile (name);
-    if (MelodyGenerator::writeMidiFile (getPattern(), getHostBpm(), file))
+    if (MelodyGenerator::writeMidiFile (getPattern(), getEffectiveBpm(), file))
         return file;
     return {};
 }
@@ -265,7 +280,7 @@ void EscalaLabProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
         {
-            if (auto bpm = pos->getBpm()) hostBpm = *bpm;
+            if (auto bpm = pos->getBpm()) { hostBpm = *bpm; hostHasBpm = true; }
             hostPlaying = pos->getIsPlaying();
             if (auto q = pos->getPpqPosition()) ppq = *q;
         }
@@ -273,7 +288,9 @@ void EscalaLabProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     if (getSampleRate() <= 0.0 || numSamples <= 0)
         return;
 
-    const double samplesPerStep = getSampleRate() * 60.0 / juce::jmax (20.0, hostBpm.load()) / 4.0;
+    // Con FL en Play se usa el tempo de FL; en la vista previa, el BPM elegido.
+    const double bpmNow = hostPlaying ? hostBpm.load() : getEffectiveBpm();
+    const double samplesPerStep = getSampleRate() * 60.0 / juce::jmax (20.0, bpmNow) / 4.0;
     const double stepsThisBlock = numSamples / samplesPerStep;
 
     juce::MidiBuffer generated;
@@ -301,7 +318,7 @@ void EscalaLabProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         if (hostPlaying) from = ppq * 4.0;
         else
         {
-            if (! wasPlaying) previewPosSteps = 0.0;
+            if (resetPreview.exchange (false)) previewPosSteps = 0.0;
             from = previewPosSteps;
             previewPosSteps += stepsThisBlock;
         }
@@ -344,6 +361,7 @@ void EscalaLabProcessor::getStateInformation (juce::MemoryBlock& destData)
             ne->setAttribute ("l", n.length);
             ne->setAttribute ("v", n.velocity);
         }
+        pe->setAttribute ("d", variations[(size_t) v].description);
     }
     copyXmlToBinary (*xml, destData);
 }
@@ -366,6 +384,7 @@ void EscalaLabProcessor::setStateInformation (const void* data, int sizeInBytes)
             if (v >= numVariations) break;
             auto& pat = loaded[(size_t) v++];
             pat.lengthSteps = pe->getIntAttribute ("length", 64);
+            pat.description = pe->getStringAttribute ("d");
             for (auto* ne : pe->getChildWithTagNameIterator ("N"))
                 pat.notes.push_back ({ ne->getIntAttribute ("p"), ne->getDoubleAttribute ("s"),
                                        ne->getDoubleAttribute ("l"), ne->getIntAttribute ("v", 100) });

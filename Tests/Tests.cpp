@@ -2,6 +2,7 @@
 #include "../Source/PluginProcessor.h"
 #include <iostream>
 #include <cstdio>
+#include <set>
 
 int main()
 {
@@ -16,12 +17,14 @@ int main()
 
     for (int root = 0; root < 12; ++root)
         for (int sc = 0; sc < (int) Scales::all().size(); ++sc)
+        for (int st = 0; st <= Styles::sorpresa; ++st)
         {
+            p.params.getParameter ("style")->setValueNotifyingHost (p.params.getParameter ("style")->convertTo0to1 ((float) st));
             p.params.getParameter ("root")->setValueNotifyingHost (p.params.getParameter ("root")->convertTo0to1 ((float) root));
             p.params.getParameter ("scale1")->setValueNotifyingHost (p.params.getParameter ("scale1")->convertTo0to1 ((float) sc));
             p.generateVariations();
             const auto mask = p.getCombinedMask();
-            for (int v = 0; v < 4; ++v)
+            for (int v = 0; v < EscalaLabProcessor::numVariations; ++v)
             {
                 p.selectVariation (v);
                 auto pat = p.getPattern();
@@ -32,7 +35,29 @@ int main()
                 if (pat.notes.back().pitch % 12 != root) { check (false, "no termina en la tonica"); return 1; }
             }
         }
-    check (true, "todas las variaciones (12 tonicas x 15 escalas x 4) estan en la escala y terminan en la tonica");
+    check (true, "todas las variaciones (12 tonicas x 15 escalas x 10 estilos x 8) estan en la escala y terminan en la tonica");
+
+    // Variedad: muchas melodias distintas
+    {
+        std::set<juce::String> unique; int total = 0;
+        p.params.getParameter ("root")->setValueNotifyingHost (0.0f);
+        p.params.getParameter ("scale1")->setValueNotifyingHost (p.params.getParameter ("scale1")->convertTo0to1 (1.0f));
+        p.params.getParameter ("style")->setValueNotifyingHost (1.0f); // sorpresa
+        for (int g = 0; g < 25; ++g)
+        {
+            p.generateVariations();
+            for (int v = 0; v < EscalaLabProcessor::numVariations; ++v)
+            {
+                p.selectVariation (v);
+                juce::String key;
+                for (auto& n : p.getPattern().notes) key << n.pitch << ":" << n.start << ":" << n.length << ",";
+                unique.insert (key); ++total;
+            }
+        }
+        std::cout << "     melodias distintas: " << (int) unique.size() << "/" << total << "\n";
+        check ((int) unique.size() >= total - 2, "casi nunca se repite una melodia");
+        std::cout << "     ejemplo: " << p.getPattern().description << "\n";
+    }
 
     // Dos escalas combinadas
     p.params.getParameter ("root")->setValueNotifyingHost (0.0f);
@@ -49,6 +74,7 @@ int main()
     p.params.getParameter ("bars")->setValueNotifyingHost (0.0f); // 1 compas
     p.generateVariations();
     int matches = 0, total = 0;
+    p.params.getParameter ("style")->setValueNotifyingHost (0.0f); // libre
     for (int v = 0; v < 4; ++v) { p.selectVariation (v); for (auto& n : p.getPattern().notes) { ++total; matches += r[(size_t) n.start]; } }
     std::cout << "     notas que caen en tu ritmo: " << matches << "/" << total << "\n";
     check (total > 0 && matches >= total * 0.7, "las melodias siguen el ritmo de ejemplo");
@@ -86,6 +112,18 @@ int main()
     juce::MemoryBlock state; p.getStateInformation (state);
     EscalaLabProcessor p2; p2.setStateInformation (state.getData(), (int) state.getSize());
     check (p2.getPattern().notes.size() == p.getPattern().notes.size() && p2.getRhythm() == p.getRhythm(), "guarda y recupera la melodia y el ritmo");
+
+    // BPM propio: a 60 BPM la vista previa va a la mitad de velocidad que a 120
+    {
+        p.params.getParameter ("bpm")->setValueNotifyingHost (p.params.getParameter ("bpm")->convertTo0to1 (60.0f));
+        check (std::abs (p.getEffectiveBpm() - 60.0) < 0.01, "el BPM elegido se usa cuando FL no da tempo");
+        p.togglePreview();
+        for (int b = 0; b < 86; ++b) { juce::MidiBuffer mb; p.processBlock (buf, mb); } // ~1 s
+        const double pos = p.getPlayheadSteps();
+        p.togglePreview();
+        std::cout << "     posicion tras ~1 s a 60 BPM: " << pos << " pasos\n";
+        check (pos > 3.5 && pos < 4.5, "1 segundo a 60 BPM = 1 tiempo (4 pasos)");
+    }
 
     std::cout << (failures == 0 ? "\nTODO BIEN\n" : "\nHAY FALLAS\n");
     return failures;

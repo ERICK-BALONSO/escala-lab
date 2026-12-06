@@ -8,7 +8,7 @@
 class EscalaLabProcessor : public juce::AudioProcessor
 {
 public:
-    static constexpr int numVariations = 4;
+    static constexpr int numVariations = 8;
     static constexpr int lowestNote = 36;   // C2
     static constexpr int highestNote = 96;  // C7
 
@@ -48,7 +48,7 @@ public:
     std::array<bool, 12> getScaleMask2() const;
     std::array<bool, 12> getCombinedMask() const;
 
-    void generateVariations();               // crea 4 melodías nuevas
+    void generateVariations();               // crea 8 melodías nuevas
     void selectVariation (int i);
     int getSelectedVariation() const { return selected.load(); }
 
@@ -63,6 +63,8 @@ public:
     bool isPreviewing() const { return previewing.load(); }
     double getPlayheadSteps() const { return playheadSteps.load(); } // -1 si no suena
     double getHostBpm() const { return hostBpm.load(); }
+    double getEffectiveBpm() const;          // el BPM que usa el plugin ahora mismo
+    void togglePreview() { setPreviewing (! isPreviewing()); }
 
     juce::File exportMidiToTempFile();       // para arrastrar a FL Studio
 
@@ -88,6 +90,8 @@ private:
     double previewPosSteps = 0.0;
     std::atomic<double> playheadSteps { -1.0 };
     std::atomic<double> hostBpm { 120.0 };
+    std::atomic<bool> hostHasBpm { false };
+    std::atomic<bool> resetPreview { true };
     std::array<bool, 128> activeNotes {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EscalaLabProcessor)

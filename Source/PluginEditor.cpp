@@ -126,7 +126,8 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     for (int i = 0; i < EscalaLabProcessor::numVariations; ++i)
     {
         auto& b = variationButtons[(size_t) i];
-        b.setButtonText ("Variacion " + juce::String (i + 1));
+        b.setButtonText (juce::String (i + 1));
+        b.setTooltip ("Variacion " + juce::String (i + 1));
         b.setClickingTogglesState (false);
         b.setColour (juce::TextButton::buttonOnColourId, Theme::accentBoth);
         b.onClick = [this, i] { proc.selectVariation (i); };
@@ -136,6 +137,26 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     playButton.setClickingTogglesState (true);
     playButton.setColour (juce::TextButton::buttonOnColourId, Theme::playhead);
     playButton.onClick = [this] { proc.setPreviewing (playButton.getToggleState()); };
+
+    // ---- Estilo, BPM ----
+    styleLabel (styleNameLabel, "Estilo");
+    styleBox.setTooltip ("Estilo de la melodia. 'Sorpresa' hace cada variacion de un estilo distinto.");
+    styleBox.addItemList (Styles::names(), 1);
+    styleAtt = std::make_unique<ComboAttach> (proc.params, "style", styleBox);
+    addAndMakeVisible (styleBox);
+    addAndMakeVisible (styleNameLabel);
+
+    styleLabel (bpmLabel, "BPM");
+    styleLabel (descLabel, "", 12.0f, Theme::accentBoth);
+    bpmSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    bpmSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 44, 22);
+    bpmSlider.setColour (juce::Slider::thumbColourId, Theme::playhead);
+    bpmAtt = std::make_unique<SliderAttach> (proc.params, "bpm", bpmSlider);
+    followHostAtt = std::make_unique<ButtonAttach> (proc.params, "followHost", followHostToggle);
+    followHostToggle.setColour (juce::ToggleButton::textColourId, Theme::text);
+    followHostToggle.setColour (juce::ToggleButton::tickColourId, Theme::playhead);
+    followHostToggle.setTooltip ("Encendido: usa el tempo de tu proyecto de FL. Apagado: usa el BPM de aqui.");
+    for (auto* c : std::initializer_list<juce::Component*> { &bpmLabel, &bpmSlider, &followHostToggle, &descLabel }) addAndMakeVisible (c);
     clearButton.onClick = [this] { proc.clearPattern(); };
     saveButton.onClick = [this] { saveMidi(); };
     for (auto* b : { &playButton, &clearButton, &saveButton }) addAndMakeVisible (b);
@@ -172,15 +193,29 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     addAndMakeVisible (rollViewport);
 
     addAndMakeVisible (dragZone);
-    styleLabel (tipLabel, "Clic = poner nota  |  arrastrar = mover  |  borde derecho = alargar  |  clic derecho o doble clic = borrar  |  clic en el teclado = escuchar nota", 12.0f);
+    styleLabel (tipLabel, "Enter = play/pausa  |  teclas 1-8 = variaciones  |  Clic = poner nota  |  arrastrar = mover  |  borde derecho = alargar  |  clic derecho o doble clic = borrar  |  clic en el teclado = escuchar nota", 12.0f);
     addAndMakeVisible (tipLabel);
 
     setResizable (true, true);
-    setResizeLimits (900, 600, 2000, 1400);
+    setResizeLimits (1040, 620, 2200, 1400);
     setSize (1100, 720);
 
     // Empieza mostrando la zona de la tónica
     rollViewport.setViewPosition (0, roll.yForPitch ((proc.params.getRawParameterValue ("octave")->load() + 2) * 12) - 120);
+
+    // Que ningún botón se quede con el teclado: así Enter siempre llega al plugin.
+    std::function<void (juce::Component&)> noFocus = [&] (juce::Component& c)
+    {
+        for (auto* child : c.getChildren())
+        {
+            child->setWantsKeyboardFocus (false);
+            child->setMouseClickGrabsKeyboardFocus (false);
+            noFocus (*child);
+        }
+    };
+    noFocus (*this);
+    setWantsKeyboardFocus (true);
+    addMouseListener (this, true);
 
     updateScaleInfo();
     startTimerHz (30);
@@ -205,9 +240,6 @@ void EscalaLabEditor::paint (juce::Graphics& g)
     g.setColour (Theme::text);
     g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
     g.drawText ("Escala Lab", 16, 8, 200, 30, juce::Justification::centredLeft);
-    g.setColour (Theme::textDim);
-    g.setFont (juce::FontOptions (13.0f));
-    g.drawText ("Escoge tu escala, genera melodias y arrastralas a FL Studio", 150, 8, 500, 30, juce::Justification::centredLeft);
 
     // Paneles de fondo
     Theme::drawGlass (g, { 10.0f, 46.0f, W - 20.0f, 92.0f }, 16.0f);
@@ -237,6 +269,9 @@ void EscalaLabEditor::resized()
 {
     const int w = getWidth();
 
+    bpmLabel.setBounds (w - 650, 10, 36, 24);
+    bpmSlider.setBounds (w - 612, 10, 200, 24);
+    followHostToggle.setBounds (w - 400, 10, 120, 24);
     volumeLabel.setBounds (w - 260, 10, 60, 24);
     volumeSlider.setBounds (w - 200, 10, 180, 24);
 
@@ -253,11 +288,15 @@ void EscalaLabEditor::resized()
     notesLabel.setBounds (20 + col * 3, 52, col - 10, 76);
 
     // Fila del generador
-    generateButton.setBounds (20, 152, 170, 40);
-    int vx = 200;
-    for (auto& b : variationButtons) { b.setBounds (vx, 152, 96, 40); vx += 100; }
-    playButton.setBounds (vx + 10, 152, 90, 40);
-    clearButton.setBounds (vx + 106, 152, 76, 40);
+    generateButton.setBounds (20, 152, 160, 40);
+    
+    styleBox.setBounds (190, 160, 170, 28);
+    int vx = 372;
+    for (auto& b : variationButtons) { b.setBounds (vx, 152, 42, 40); vx += 45; }
+    playButton.setBounds (vx + 10, 152, 120, 40);
+    clearButton.setBounds (vx + 136, 152, 76, 40);
+    descLabel.setBounds (w - 470, 258, 456, 22);
+    descLabel.setJustificationType (juce::Justification::centredRight);
 
     int px = 20;
     barsLabel.setBounds (px, 200, 70, 18);        barsBox.setBounds (px, 220, 70, 24);       px += 90;
@@ -320,8 +359,44 @@ void EscalaLabEditor::timerCallback()
     }
 
     roll.setPlayhead (proc.getPlayheadSteps());
+    {
+        const auto d = proc.getPattern().description;
+        const auto text = d.isEmpty() ? juce::String() : "Variacion " + juce::String (proc.getSelectedVariation() + 1) + ":  " + d;
+        if (descLabel.getText() != text) descLabel.setText (text, juce::dontSendNotification);
+        const juce::String playText = proc.isPreviewing() ? "Pausa (Enter)" : "Play (Enter)";
+        if (playButton.getButtonText() != playText) playButton.setButtonText (playText);
+        const bool follow = proc.params.getRawParameterValue ("followHost")->load() > 0.5f;
+        bpmSlider.setEnabled (! follow);
+        bpmSlider.setAlpha (follow ? 0.45f : 1.0f);
+    }
     if (playButton.getToggleState() != proc.isPreviewing())
         playButton.setToggleState (proc.isPreviewing(), juce::dontSendNotification);
+}
+
+// Enter = reproducir / pausar (cuando el plugin tiene el foco)
+bool EscalaLabEditor::keyPressed (const juce::KeyPress& key)
+{
+    if (key.getKeyCode() == juce::KeyPress::returnKey)
+    {
+        proc.togglePreview();
+        return true;
+    }
+    if (key.getKeyCode() >= '1' && key.getKeyCode() <= '8')
+    {
+        proc.selectVariation (key.getKeyCode() - '1');
+        return true;
+    }
+    return false;
+}
+
+void EscalaLabEditor::mouseDown (const juce::MouseEvent&)
+{
+    grabKeyboardFocus();
+}
+
+void EscalaLabEditor::parentHierarchyChanged()
+{
+    if (isShowing()) grabKeyboardFocus();
 }
 
 void EscalaLabEditor::previewNote (int pitch)

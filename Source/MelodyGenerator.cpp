@@ -2,15 +2,56 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <algorithm>
 #include <cmath>
+#include <map>
 
 namespace
 {
-    // Lista de todas las notas MIDI permitidas en un rango.
-    std::vector<int> buildPool (const GeneratorSettings& s, int low, int high)
+    enum LengthMode { Short, Legato, Long };
+
+    struct StyleDef
+    {
+        const char* name;
+        std::vector<const char*> rhythms;   // ritmos de 1 compás: 'x' = nota, '.' = silencio
+        LengthMode lengths;
+        float extraLeaps;      // suma a los saltos
+        float repeatNotes;     // probabilidad de repetir la misma nota
+        bool arpeggio;         // solo notas del acorde (1-3-5)
+        float octaveJumps;     // probabilidad de brincar una octava
+        int registerShift;     // mueve la melodía arriba/abajo (en notas de la escala)
+    };
+
+    const std::vector<StyleDef>& styles()
+    {
+        static const std::vector<StyleDef> s = {
+            { "Libre",              {}, Legato, 0.0f, 0.12f, false, 0.0f, 0 },
+            { "Pop pegajoso",       { "x.x.x...x.x.x...", "x..x..x.x.......", "x.x..x.x..x.x...", "..x.x.x...x.x.x.", "x...x.x.x...x..." },
+                                    Legato, -0.1f, 0.25f, false, 0.0f, 0 },
+            { "Trap / Drill",       { "x..x..x...x.x...", "x.xx..x..x.x.x..", "x..x.x..x..x.x.x", "x..x..x.x..x..x.", "xx..x..xx..x..x." },
+                                    Short, 0.15f, 0.30f, false, 0.10f, -1 },
+            { "Reggaeton",          { "x..x..x.x..x..x.", "...x..x....x..x.", "x..x...xx..x....", "x..x..x...x..x..", "..xx..x...xx..x." },
+                                    Short, 0.0f, 0.30f, false, 0.0f, 0 },
+            { "R&B / Lo-fi",        { "x.......x...x...", "x.....x...x.....", "x...x.......x...", "..x.....x.x.....", "x.....x.x...x..." },
+                                    Long, 0.1f, 0.08f, false, 0.0f, 1 },
+            { "Arpegio",            { "x.x.x.x.x.x.x.x.", "xxxxxxxxxxxxxxxx", "x.xxx.xxx.xxx.xx", "x..x..x.x..x..x.", "xx.xx.xx.xx.xx.x" },
+                                    Short, 0.0f, 0.0f, true, 0.05f, 0 },
+            { "Balada",             { "x...x...x...x...", "x.....x.x.......", "x...x.x.x.......", "x.......x...x.x.", "x...x...x.x.x..." },
+                                    Long, 0.05f, 0.05f, false, 0.0f, 1 },
+            { "Regional / Corridos",{ "x.xx.xx.x.xx.xx.", "xx.xx.x.xx.xx.x.", "x.x.xx.xx.x.xx.x", "x..x.xx.x..x.xx.", "x.xx.x.xx.xx.x.." },
+                                    Short, 0.2f, 0.10f, false, 0.0f, 0 },
+            { "Electronica / Hook", { "x.x.x.x.x.x.x.x.", "x..x..x..x..x.x.", "x.xx.xx.x.xx.xx.", "x..x..x.x..x..x.", "xx.x.xx.xx.x.xx." },
+                                    Short, 0.0f, 0.35f, false, 0.18f, 0 },
+        };
+        return s;
+    }
+
+    const char* contourNames[] = { "sube y baja", "va subiendo", "va bajando", "en ola", "tranquila" };
+    const char* structures[] = { "AABA", "ABAB", "AABC", "ABAC", "AAAB", "ABCA", "ABAB'", "AA'BA" };
+
+    std::vector<int> buildPool (const std::array<bool, 12>& allowed, int low, int high)
     {
         std::vector<int> pool;
         for (int n = low; n <= high; ++n)
-            if (s.allowed[(size_t) (n % 12)])
+            if (allowed[(size_t) (n % 12)])
                 pool.push_back (n);
         return pool;
     }
@@ -26,155 +67,293 @@ namespace
         return best;
     }
 
-    // Ritmo de un compás (16 pasos).
-    std::array<bool, 16> makeBarRhythm (const GeneratorSettings& s, juce::Random& r)
+    // Notas del acorde de la tónica (1, 3 y 5) que existan en la escala.
+    std::array<bool, 12> chordTones (const GeneratorSettings& s)
+    {
+        std::array<bool, 12> c {};
+        auto has = [&] (int i) { return s.allowed[(size_t) ((s.root + i) % 12)]; };
+        c[(size_t) s.root] = true;
+        if (has (3)) c[(size_t) ((s.root + 3) % 12)] = true;
+        else if (has (4)) c[(size_t) ((s.root + 4) % 12)] = true;
+        if (has (7)) c[(size_t) ((s.root + 7) % 12)] = true;
+        else if (has (6)) c[(size_t) ((s.root + 6) % 12)] = true;
+        return c;
+    }
+
+    // Ritmo para un pedazo de "unitSteps" pasos.
+    std::vector<int> makeOnsets (const GeneratorSettings& s, const StyleDef& st, int unitStart, int unitSteps, juce::Random& r)
     {
         std::array<bool, 16> bar {};
-
         bool hasUserRhythm = false;
         for (bool b : s.rhythm) hasUserRhythm |= b;
 
         if (s.useRhythm && hasUserRhythm)
         {
             bar = s.rhythm;
-            // pequeñas variaciones para que no todas las variaciones sean iguales
-            for (int i = 0; i < 16; ++i)
+            for (int i = 1; i < 16; ++i)
                 if (r.nextFloat() < s.rhythmFreedom * 0.5f)
                     bar[(size_t) i] = ! bar[(size_t) i];
-            bar[0] = bar[0] || s.rhythm[0];
-            return bar;
+        }
+        else if (! st.rhythms.empty())
+        {
+            const char* t = st.rhythms[(size_t) r.nextInt ((int) st.rhythms.size())];
+            for (int i = 0; i < 16; ++i) bar[(size_t) i] = t[i] == 'x';
+            // la densidad quita o agrega notas
+            for (int i = 0; i < 16; ++i)
+            {
+                if (bar[(size_t) i] && i % 4 != 0 && r.nextFloat() < (1.0f - s.density) * 0.35f) bar[(size_t) i] = false;
+                else if (! bar[(size_t) i] && i % 2 == 0 && r.nextFloat() < s.density * 0.18f) bar[(size_t) i] = true;
+            }
+        }
+        else
+        {
+            static const float weight[16] = { 1.0f, 0.25f, 0.5f, 0.3f, 0.8f, 0.25f, 0.5f, 0.35f,
+                                              0.9f, 0.25f, 0.5f, 0.3f, 0.8f, 0.3f, 0.55f, 0.35f };
+            const float d = 0.15f + s.density * 0.85f;
+            for (int i = 0; i < 16; ++i)
+                bar[(size_t) i] = r.nextFloat() < weight[i] * d * 1.2f;
         }
 
-        // Ritmo automático: los tiempos fuertes tienen más probabilidad.
-        static const float weight[16] = { 1.0f, 0.25f, 0.5f, 0.3f, 0.8f, 0.25f, 0.5f, 0.35f,
-                                          0.9f, 0.25f, 0.5f, 0.3f, 0.8f, 0.3f, 0.55f, 0.35f };
-        const float d = 0.15f + s.density * 0.85f;
-        for (int i = 0; i < 16; ++i)
-            bar[(size_t) i] = r.nextFloat() < weight[i] * d * 1.2f;
-
-        int count = 0;
-        for (bool b : bar) count += b ? 1 : 0;
-        if (count < 2) { bar[0] = true; bar[8] = true; }
-        return bar;
+        // Si el pedazo es de medio compás, usa la mitad que le toca.
+        const int offset = unitStart % 16;
+        std::vector<int> on;
+        for (int i = 0; i < unitSteps; ++i)
+            if (bar[(size_t) ((i + offset) % 16)]) on.push_back (i);
+        if (on.empty()) on = { 0 };
+        return on;
     }
 
-    // Un paso melódico: decide cuánto subir o bajar dentro de la escala.
-    int stepSize (const GeneratorSettings& s, juce::Random& r)
+    double contourTarget (int type, double t) // t de 0 a 1, devuelve -1..1
     {
-        const float x = r.nextFloat();
-        const float leap = 0.08f + s.jumps * 0.45f;
-        int size;
-        if (x < 0.12f)               size = 0;               // repetir nota
-        else if (x < 1.0f - leap)    size = 1 + r.nextInt (2); // paso cercano (1-2 grados)
-        else                         size = 3 + r.nextInt (1 + (int) (s.jumps * 4.0f)); // salto
-        return r.nextBool() ? size : -size;
+        switch (type)
+        {
+            case 0:  return std::sin (t * juce::MathConstants<double>::pi) * 1.4 - 0.4;   // arco
+            case 1:  return -0.8 + 1.6 * t;                                              // sube
+            case 2:  return 0.8 - 1.6 * t;                                               // baja
+            case 3:  return 0.8 * std::sin (t * juce::MathConstants<double>::twoPi * 2); // ola
+            default: return 0.0;                                                         // tranquila
+        }
     }
 
-    std::vector<MelodyNote> makeBar (const GeneratorSettings& s, const std::array<bool, 16>& rhythm,
-                                     const std::vector<int>& pool, int& idx, int centerIdx,
-                                     juce::Random& r, int barOffset)
+    struct Ctx
     {
+        const GeneratorSettings& s;
+        const StyleDef& st;
+        const std::vector<int>& pool;
+        std::array<bool, 12> chord;
+        int centerIdx;
+        int span;          // cuántas notas puede alejarse
+        int contour;
+        int perOctave;     // notas de la escala por octava
+        int totalSteps;
+        juce::Random& r;
+    };
+
+    int clampIdx (const Ctx& c, int i) { return juce::jlimit (0, (int) c.pool.size() - 1, i); }
+
+    // Crea un pedazo de melodía nuevo (motivo).
+    std::vector<MelodyNote> makeMotif (Ctx& c, int unitStart, int unitSteps, int& idx)
+    {
+        auto& r = c.r;
+        const auto onsets = makeOnsets (c.s, c.st, unitStart, unitSteps, r);
+        const float jumps = juce::jlimit (0.0f, 1.0f, c.s.jumps + c.st.extraLeaps);
+        int direction = r.nextBool() ? 1 : -1;
         std::vector<MelodyNote> notes;
-        std::vector<int> onsets;
-        for (int i = 0; i < 16; ++i)
-            if (rhythm[(size_t) i]) onsets.push_back (i);
 
         for (size_t k = 0; k < onsets.size(); ++k)
         {
             const int on = onsets[k];
-            const int next = (k + 1 < onsets.size()) ? onsets[k + 1] : 16;
-            int len = std::min (next - on, 4);
-            if (len > 1 && r.nextFloat() < 0.25f) len -= 1; // a veces más cortita (staccato)
+            const int next = (k + 1 < onsets.size()) ? onsets[k + 1] : unitSteps;
+            const int gap = next - on;
+            int len = gap;
+            switch (c.st.lengths)
+            {
+                case Short:  len = juce::jmin (gap, 1 + r.nextInt (2)); break;
+                case Legato: len = juce::jmin (gap, 4); if (len > 1 && r.nextFloat() < 0.25f) --len; break;
+                case Long:   len = juce::jmin (gap, 8); break;
+            }
 
-            int st = stepSize (s, r);
-            // Si se aleja mucho del centro, empuja de regreso (las melodías "respiran").
-            const int dist = idx - centerIdx;
-            if (std::abs (dist) > 4 + (int) (s.jumps * 4.0f))
-                st = dist > 0 ? -std::abs (st == 0 ? 1 : st) : std::abs (st == 0 ? 1 : st);
+            // a dónde "quiere" ir la melodía según su forma
+            const double t = (unitStart + on) / (double) juce::jmax (1, c.totalSteps);
+            const int target = c.centerIdx + (int) std::round (contourTarget (c.contour, t) * c.span);
 
-            idx = juce::jlimit (0, (int) pool.size() - 1, idx + st);
+            int step;
+            const float x = r.nextFloat();
+            if (c.st.arpeggio)
+            {
+                if (r.nextFloat() < 0.25f) direction = -direction;
+                step = direction * (x < 0.85f ? 1 : 2);
+            }
+            else if (x < c.st.repeatNotes)
+                step = 0;
+            else
+            {
+                const float leap = 0.06f + jumps * 0.45f;
+                const int size = (r.nextFloat() < 1.0f - leap) ? 1 + (r.nextFloat() < 0.3f ? 1 : 0)
+                                                                 : 2 + r.nextInt (2 + (int) (jumps * 4.0f));
+                const int toward = target > idx ? 1 : (target < idx ? -1 : (r.nextBool() ? 1 : -1));
+                step = (r.nextFloat() < 0.65f ? toward : -toward) * size;
+            }
+
+            if (c.st.octaveJumps > 0.0f && r.nextFloat() < c.st.octaveJumps)
+                step = (idx > c.centerIdx ? -1 : 1) * c.perOctave;
+
+            idx = clampIdx (c, idx + step);
+            if (std::abs (idx - c.centerIdx) > c.span + 2)
+                idx = clampIdx (c, idx - (idx > c.centerIdx ? 2 : -2));
+
+            // en los tiempos fuertes, preferir notas del acorde (suena más "correcto")
+            if (! c.st.arpeggio && (on % 8 == 0) && ! c.chord[(size_t) (c.pool[(size_t) idx] % 12)])
+                for (int d : { 1, -1, 2, -2 })
+                {
+                    const int j = clampIdx (c, idx + d);
+                    if (c.chord[(size_t) (c.pool[(size_t) j] % 12)]) { idx = j; break; }
+                }
 
             MelodyNote n;
-            n.pitch = pool[(size_t) idx];
-            n.start = barOffset + on;
-            n.length = len;
-            n.velocity = (on % 4 == 0) ? 105 + r.nextInt (15) : 80 + r.nextInt (20);
+            n.pitch = c.pool[(size_t) idx];
+            n.start = on;
+            n.length = juce::jmax (1, len);
+            n.velocity = (on % 4 == 0) ? 105 + r.nextInt (18) : 78 + r.nextInt (22);
             notes.push_back (n);
         }
         return notes;
     }
+
+    // Cambia un poco un motivo que se repite (para que no suene a copia exacta).
+    std::vector<MelodyNote> transform (Ctx& c, std::vector<MelodyNote> m, int kind, int unitSteps)
+    {
+        auto& r = c.r;
+        if (m.empty()) return m;
+        switch (kind)
+        {
+            case 1: // mover todo arriba o abajo dentro de la escala
+            {
+                const int shift = (r.nextBool() ? 1 : -1) * (1 + r.nextInt (2));
+                for (auto& n : m) n.pitch = c.pool[(size_t) clampIdx (c, nearestIndex (c.pool, n.pitch) + shift)];
+                break;
+            }
+            case 2: // espejo: lo que subía ahora baja
+            {
+                const int pivot = nearestIndex (c.pool, m.front().pitch);
+                for (auto& n : m) n.pitch = c.pool[(size_t) clampIdx (c, 2 * pivot - nearestIndex (c.pool, n.pitch))];
+                break;
+            }
+            case 3: // cambiar el final
+            {
+                const size_t from = m.size() > 2 ? m.size() - 2 : 0;
+                for (size_t i = from; i < m.size(); ++i)
+                {
+                    const int d = (r.nextBool() ? 1 : -1) * (1 + r.nextInt (2));
+                    m[i].pitch = c.pool[(size_t) clampIdx (c, nearestIndex (c.pool, m[i].pitch) + d)];
+                }
+                break;
+            }
+            case 4: // mismo ritmo, notas un poco distintas
+                for (auto& n : m)
+                    if (r.nextFloat() < 0.35f)
+                        n.pitch = c.pool[(size_t) clampIdx (c, nearestIndex (c.pool, n.pitch) + (r.nextBool() ? 1 : -1))];
+                break;
+            default: break; // 0 = igualito
+        }
+        juce::ignoreUnused (unitSteps);
+        return m;
+    }
 }
 
-Pattern MelodyGenerator::generate (const GeneratorSettings& s, juce::int64 seed)
+juce::StringArray Styles::names()
+{
+    juce::StringArray n;
+    for (auto& s : styles()) n.add (s.name);
+    n.add ("Sorpresa (mezcla)");
+    return n;
+}
+
+Pattern MelodyGenerator::generate (const GeneratorSettings& input, juce::int64 seed)
 {
     juce::Random r (seed);
+    GeneratorSettings s = input;
+    bool anyAllowed = false;
+    for (bool b : s.allowed) anyAllowed |= b;
+    if (! anyAllowed) s.allowed.fill (true);
+
+    int styleId = s.style;
+    if (styleId < 0 || styleId >= (int) styles().size())
+        styleId = r.nextInt ((int) styles().size());
+    const auto& st = styles()[(size_t) styleId];
+
     Pattern p;
     p.lengthSteps = 16 * s.bars;
 
-    bool anyAllowed = false;
-    for (bool b : s.allowed) anyAllowed |= b;
-    GeneratorSettings settings = s;
-    if (! anyAllowed)
-        settings.allowed.fill (true);
-
     const int rootPitch = (s.baseOctave + 1) * 12 + s.root;
-    const auto pool = buildPool (settings, rootPitch - 12, rootPitch + 19);
-    if (pool.empty())
-        return p;
+    const auto fullPool = buildPool (s.allowed, rootPitch - 12, rootPitch + 24);
+    const auto chord = chordTones (s);
 
-    const int centerIdx = nearestIndex (pool, rootPitch + 4);
-    int idx = nearestIndex (pool, rootPitch);
-
-    // Estructura tipo "pregunta y respuesta": A A' A B (o A B para 2 compases)
-    const auto rhythmA = makeBarRhythm (settings, r);
-    const auto rhythmB = makeBarRhythm (settings, r);
-    const int startIdx = idx;
-    auto barA = makeBar (settings, rhythmA, pool, idx, centerIdx, r, 0);
-
-    for (int bar = 0; bar < s.bars; ++bar)
+    std::vector<int> pool = fullPool;
+    if (st.arpeggio)
     {
-        const int offset = bar * 16;
-        const int pos = bar % 4;
+        pool.clear();
+        for (int n : fullPool) if (chord[(size_t) (n % 12)]) pool.push_back (n);
+    }
+    if (pool.empty()) return p;
+
+    int perOctave = 0;
+    for (int n : pool) if (n >= rootPitch && n < rootPitch + 12) ++perOctave;
+
+    const int contour = r.nextInt (5);
+    Ctx c { s, st, pool, chord, 0, 0, contour, juce::jmax (1, perOctave), p.lengthSteps, r };
+    c.centerIdx = juce::jlimit (0, (int) pool.size() - 1, nearestIndex (pool, rootPitch) + st.registerShift * juce::jmax (1, perOctave / 3) + 1);
+    c.span = juce::jmax (2, (int) std::round (perOctave * (0.5f + s.jumps * 0.6f)));
+
+    // Forma de la frase
+    const int unitSteps = (s.bars >= 2 || s.useRhythm) ? 16 : 8; // con tu ritmo, siempre compases completos
+    const int units = p.lengthSteps / unitSteps;
+    const juce::String form = structures[r.nextInt ((int) (sizeof (structures) / sizeof (structures[0])))];
+    juce::String letters;
+    for (auto ch : form) if (ch != '\'') letters << juce::String::charToString (ch);
+
+    std::map<juce::juce_wchar, std::vector<MelodyNote>> motifs;
+    int idx = juce::jlimit (0, (int) pool.size() - 1, c.centerIdx - 1 + r.nextInt (3));
+
+    for (int u = 0; u < units; ++u)
+    {
+        const int pos = u % 4;
+        const auto letter = letters[juce::jmin (pos, letters.length() - 1)];
+        const int unitStart = u * unitSteps;
         std::vector<MelodyNote> notes;
 
-        if (bar == 0)
+        auto it = motifs.find (letter);
+        if (it == motifs.end())
         {
-            notes = barA;
-        }
-        else if (pos == 2 || (pos == 1 && r.nextFloat() < 0.5f))
-        {
-            // Repite la idea principal, con algún cambio pequeño
-            notes = barA;
-            const int shift = (pos == 2) ? 0 : (r.nextBool() ? 1 : -1);
-            for (auto& n : notes)
-            {
-                int i = nearestIndex (pool, n.pitch) + shift;
-                if (r.nextFloat() < 0.2f) i += r.nextBool() ? 1 : -1;
-                n.pitch = pool[(size_t) juce::jlimit (0, (int) pool.size() - 1, i)];
-                n.start += offset;
-            }
-            if (! notes.empty()) idx = nearestIndex (pool, notes.back().pitch);
+            notes = makeMotif (c, unitStart, unitSteps, idx);
+            motifs[letter] = notes;
         }
         else
         {
-            idx = (pos == 3) ? idx : juce::jlimit (0, (int) pool.size() - 1, startIdx + (r.nextBool() ? 2 : -1));
-            notes = makeBar (settings, (pos == 3 || pos == 1) ? rhythmB : rhythmA, pool, idx, centerIdx, r, offset);
+            int kind = r.nextInt (5);
+            if (u < 4 && form.indexOfChar ('\'') < 0 && r.nextFloat() < 0.45f) kind = 0;      // a veces repetir igualito
+            if (u >= 4) kind = 1 + r.nextInt (4);                        // segunda mitad: más cambios
+            notes = transform (c, it->second, kind, unitSteps);
+            if (! notes.empty()) idx = nearestIndex (pool, notes.back().pitch);
         }
 
-        // La última nota de la melodía cae en la tónica para que suene "terminada".
-        if (bar == s.bars - 1 && ! notes.empty())
+        for (auto& n : notes) n.start += unitStart;
+
+        // La última nota cae en la tónica para que suene "terminada".
+        if (u == units - 1 && ! notes.empty())
         {
-            const int lastPitch = notes.back().pitch;
-            int best = lastPitch, bestDist = 1000;
-            for (int n : pool)
-                if (n % 12 == s.root && std::abs (n - lastPitch) < bestDist) { best = n; bestDist = std::abs (n - lastPitch); }
-            notes.back().pitch = best;
-            notes.back().length = std::max (notes.back().length, std::min (4.0, offset + 16.0 - notes.back().start));
+            auto& last = notes.back();
+            int best = last.pitch, bestDist = 1000;
+            for (int n : fullPool)
+                if (n % 12 == s.root && std::abs (n - last.pitch) < bestDist) { best = n; bestDist = std::abs (n - last.pitch); }
+            last.pitch = best;
+            last.length = juce::jmax (last.length, juce::jmin (4.0, (double) p.lengthSteps - last.start));
         }
 
         p.notes.insert (p.notes.end(), notes.begin(), notes.end());
     }
 
+    p.description = juce::String (st.name) + "  |  forma " + form + "  |  " + contourNames[contour];
     return p;
 }
 

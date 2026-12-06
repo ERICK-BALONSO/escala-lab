@@ -43,6 +43,9 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    bool keyPressed (const juce::KeyPress&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void parentHierarchyChanged() override;
 
 private:
     void timerCallback() override;
@@ -63,9 +66,15 @@ private:
 
     juce::TextButton generateButton { "Generar melodias" };
     std::array<juce::TextButton, EscalaLabProcessor::numVariations> variationButtons;
-    juce::TextButton playButton { "Escuchar" }, clearButton { "Limpiar" }, saveButton { "Guardar .mid" };
+    juce::TextButton playButton { "Play (Enter)" }, clearButton { "Limpiar" }, saveButton { "Guardar .mid" };
 
-    juce::Label barsLabel, octaveLabel, densityLabel, jumpsLabel, volumeLabel;
+    juce::Label barsLabel, octaveLabel, densityLabel, jumpsLabel, volumeLabel, styleNameLabel, bpmLabel, descLabel;
+    juce::ComboBox styleBox;
+    std::unique_ptr<ComboAttach> styleAtt;
+    juce::Slider bpmSlider;
+    std::unique_ptr<SliderAttach> bpmAtt;
+    juce::ToggleButton followHostToggle { "Seguir FL" };
+    std::unique_ptr<ButtonAttach> followHostAtt;
     juce::ComboBox barsBox;
     juce::Slider octaveSlider, densitySlider, jumpsSlider, volumeSlider;
     std::unique_ptr<ComboAttach> barsAtt;

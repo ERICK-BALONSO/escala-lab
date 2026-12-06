@@ -16,7 +16,16 @@ struct Pattern
 {
     std::vector<MelodyNote> notes;
     int lengthSteps = 64;  // 16 pasos por compás
+    juce::String description; // ej. "Trap - forma AABA - sube y baja"
 };
+
+// Estilos de melodía. Cada uno tiene sus propios ritmos, largo de notas y forma de moverse.
+namespace Styles
+{
+    enum Id { Libre = 0, Pop, Trap, Reggaeton, RnB, Arpegio, Balada, Regional, Electronica, numStyles };
+    juce::StringArray names();   // incluye "Sorpresa (mezcla)" al final
+    constexpr int sorpresa = numStyles;
+}
 
 struct GeneratorSettings
 {
@@ -26,6 +35,7 @@ struct GeneratorSettings
     int bars = 4;                       // compases
     float density = 0.5f;               // 0 = pocas notas, 1 = muchas
     float jumps = 0.3f;                 // 0 = notas juntitas, 1 = saltos grandes
+    int style = Styles::Libre;
     bool useRhythm = false;             // usar el ritmo de ejemplo del usuario
     std::array<bool, 16> rhythm {};     // ritmo de ejemplo (1 compás, 16 pasos)
     float rhythmFreedom = 0.15f;        // cuánto puede cambiar el ritmo entre variaciones
