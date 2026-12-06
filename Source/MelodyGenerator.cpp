@@ -265,6 +265,131 @@ namespace
     }
 }
 
+
+// ---------------- Acordes ----------------
+namespace
+{
+    // Progresiones por estilo, en grados de la escala (0 = tónica).
+    const std::vector<std::vector<int>>& progressionsFor (int style, bool minor)
+    {
+        static const std::vector<std::vector<int>> minorGeneric = { { 0, 5, 2, 6 }, { 0, 3, 4, 0 }, { 0, 5, 6, 0 }, { 0, 3, 5, 4 }, { 0, 6, 5, 6 } };
+        static const std::vector<std::vector<int>> majorGeneric = { { 0, 4, 5, 3 }, { 0, 5, 3, 4 }, { 0, 3, 4, 3 }, { 5, 3, 0, 4 }, { 0, 3, 5, 4 } };
+        static const std::vector<std::vector<int>> reggaetonMin = { { 0, 5, 2, 6 }, { 0, 5, 6, 0 }, { 0, 3, 5, 6 }, { 5, 6, 0, 0 } };
+        static const std::vector<std::vector<int>> trapMin = { { 0, 5, 6, 4 }, { 0, 0, 5, 5 }, { 0, 3, 5, 4 }, { 0, 1, 0, 6 } };
+        static const std::vector<std::vector<int>> afroMaj = { { 1, 4, 0, 0 }, { 0, 5, 3, 4 }, { 3, 4, 2, 5 }, { 0, 3, 1, 4 } };
+        static const std::vector<std::vector<int>> rnb = { { 1, 4, 0, 5 }, { 3, 2, 1, 0 }, { 0, 5, 1, 4 } };
+
+        switch (style)
+        {
+            case Styles::Reggaeton: case Styles::Dancehall: return minor ? reggaetonMin : majorGeneric;
+            case Styles::Trap: case Styles::Electronica:    return minor ? trapMin : majorGeneric;
+            case Styles::Afrobeat:                          return minor ? reggaetonMin : afroMaj;
+            case Styles::RnB:                               return rnb;
+            default:                                        return minor ? minorGeneric : majorGeneric;
+        }
+    }
+
+    // ritmo del acorde (por compás): 'x' = golpe, '-' = se sostiene
+    const char* chordRhythmFor (int style, juce::Random& r)
+    {
+        switch (style)
+        {
+            case Styles::Reggaeton: return r.nextBool() ? "x--x--x-x--x--x-" : "x--x---x--x-----";
+            case Styles::Dancehall: return "x--x--x---x--x--";
+            case Styles::Afrobeat:  return r.nextBool() ? "x-----x---x-----" : "--x---x---x---x-";
+            case Styles::Electronica: return "x---x---x---x---";
+            default:                return "x---------------";
+        }
+    }
+}
+
+void MelodyGenerator::addChords (Pattern& p, const GeneratorSettings& s, juce::Random& r)
+{
+    // grados de la escala desde la tónica
+    std::vector<int> degrees;
+    for (int i = 0; i < 12; ++i)
+        if (s.allowed[(size_t) ((s.root + i) % 12)]) degrees.push_back (i);
+    if (degrees.size() < 5) return;
+
+    const bool minor = s.allowed[(size_t) ((s.root + 3) % 12)] && ! s.allowed[(size_t) ((s.root + 4) % 12)];
+    const auto& progs = progressionsFor (p.styleId, minor);
+    const auto& prog = progs[(size_t) r.nextInt ((int) progs.size())];
+    const char* rh = chordRhythmFor (p.styleId, r);
+    const bool sevenths = p.styleId == Styles::RnB || p.styleId == Styles::Afrobeat || p.styleId == Styles::Balada;
+    const int n = (int) degrees.size();
+    const int base = (s.baseOctave) * 12 + s.root; // una octava abajo de la melodía
+
+    static const char* names[] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
+    juce::StringArray nameList;
+
+    const int chordsCount = juce::jmax (1, s.bars == 1 ? 2 : s.bars);
+    const int stepsPerChord = p.lengthSteps / chordsCount;
+    p.barChordTones.assign ((size_t) chordsCount, {});
+
+    for (int c = 0; c < chordsCount; ++c)
+    {
+        const int deg = prog[(size_t) (c % (int) prog.size())] % n;
+        std::vector<int> tones;
+        for (int k = 0; k < (sevenths ? 4 : 3); ++k)
+        {
+            const int idx = deg + 2 * k;
+            tones.push_back (base + degrees[(size_t) (idx % n)] + 12 * (idx / n));
+        }
+        // inversión suave: mantener el acorde cerca del centro
+        for (auto& t : tones) while (t > base + 14) t -= 12;
+        std::sort (tones.begin(), tones.end());
+
+        for (int t : tones) p.barChordTones[(size_t) c][(size_t) (t % 12)] = true;
+
+        const int root = tones.empty() ? 0 : (base + degrees[(size_t) (deg % n)]) % 12;
+        const int third = (degrees[(size_t) ((deg + 2) % n)] - degrees[(size_t) deg] + 12) % 12;
+        nameList.add (juce::String (names[root]) + (third == 3 ? "m" : (third == 4 ? "" : "sus")) + (sevenths ? "7" : ""));
+
+        const int start = c * stepsPerChord;
+        // golpes del acorde dentro de su espacio
+        for (int st = 0; st < stepsPerChord; ++st)
+        {
+            if (rh[st % 16] != 'x') continue;
+            int len = 1;
+            while (st + len < stepsPerChord && rh[(st + len) % 16] == '-') ++len;
+            for (int t : tones)
+                p.chords.push_back ({ t, (double) (start + st), (double) len, st == 0 ? 92 : 80 });
+            // bajo del acorde una octava abajo, en el primer golpe
+            if (st == 0) p.chords.push_back ({ (base + degrees[(size_t) (deg % n)]) - 12, (double) start, (double) juce::jmin (len, 8), 96 });
+        }
+    }
+    p.chordNames = nameList.joinIntoString (" - ");
+}
+
+Pattern MelodyGenerator::applyFeel (const Pattern& in, float swing, float humanize)
+{
+    if (swing <= 0.001f && humanize <= 0.001f) return in;
+    Pattern p = in;
+    auto feel = [&] (std::vector<MelodyNote>& notes, int salt)
+    {
+        for (size_t i = 0; i < notes.size(); ++i)
+        {
+            auto& n = notes[i];
+            juce::Random r ((juce::int64) (n.pitch * 7919 + (int) (n.start * 4) * 104729 + salt));
+            // swing: las notas en el "y" (pasos impares) se retrasan
+            const double frac = n.start - std::floor (n.start);
+            if (frac < 0.01 && ((int) std::floor (n.start)) % 2 == 1)
+                n.start += swing * 0.5;
+            if (humanize > 0.0f)
+            {
+                n.start = juce::jmax (0.0, n.start + (r.nextFloat() - 0.5f) * humanize * 0.25f);
+                n.velocity = juce::jlimit (30, 127, n.velocity + (int) ((r.nextFloat() - 0.5f) * humanize * 40.0f));
+                n.length = juce::jmax (0.25, n.length * (1.0 - r.nextFloat() * humanize * 0.15));
+            }
+            n.start = juce::jmin (n.start, (double) p.lengthSteps - 0.25);
+            n.length = juce::jmin (n.length, p.lengthSteps - n.start);
+        }
+    };
+    feel (p.notes, 1);
+    feel (p.chords, 2);
+    return p;
+}
+
 juce::StringArray Styles::names()
 {
     juce::StringArray n;
@@ -357,34 +482,67 @@ Pattern MelodyGenerator::generate (const GeneratorSettings& input, juce::int64 s
         p.notes.insert (p.notes.end(), notes.begin(), notes.end());
     }
 
+    p.styleId = styleId;
     p.description = juce::String (st.name) + "  |  forma " + form + "  |  " + contourNames[contour];
+
+    if (s.withChords)
+    {
+        addChords (p, s, r);
+        // la melodía se acomoda a los acordes: en los tiempos fuertes usa notas del acorde
+        if (! p.barChordTones.empty())
+        {
+            const int per = p.lengthSteps / (int) p.barChordTones.size();
+            for (size_t i = 0; i + 1 < p.notes.size(); ++i)
+            {
+                auto& n = p.notes[i];
+                if (((int) n.start) % 8 != 0) continue;
+                const auto& ct = p.barChordTones[(size_t) juce::jlimit (0, (int) p.barChordTones.size() - 1, (int) n.start / per)];
+                if (ct[(size_t) (n.pitch % 12)]) continue;
+                const int idx = nearestIndex (fullPool, n.pitch);
+                for (int d : { 1, -1, 2, -2 })
+                {
+                    const int j = juce::jlimit (0, (int) fullPool.size() - 1, idx + d);
+                    if (ct[(size_t) (fullPool[(size_t) j] % 12)]) { n.pitch = fullPool[(size_t) j]; break; }
+                }
+            }
+        }
+        p.description << "  |  " << p.chordNames;
+    }
     return p;
 }
 
-bool MelodyGenerator::writeMidiFile (const Pattern& p, double bpm, const juce::File& file)
+bool MelodyGenerator::writeMidiFile (const Pattern& p, double bpm, const juce::File& file, int what)
 {
     constexpr int ppq = 960;
-    constexpr int ticksPerStep = ppq / 4;
+    constexpr double ticksPerStep = ppq / 4.0;
 
-    juce::MidiMessageSequence seq;
-    seq.addEvent (juce::MidiMessage::tempoMetaEvent ((int) (60000000.0 / juce::jmax (20.0, bpm))), 0);
-    seq.addEvent (juce::MidiMessage::timeSignatureMetaEvent (4, 4), 0);
-    seq.addEvent (juce::MidiMessage::textMetaEvent (3, "MonoBoy-Lab"), 0);
-
-    for (const auto& n : p.notes)
+    auto makeTrack = [&] (const std::vector<MelodyNote>& notes, const juce::String& name, bool tempo)
     {
-        const double on = n.start * ticksPerStep;
-        const double off = (n.start + n.length) * ticksPerStep - 1;
-        seq.addEvent (juce::MidiMessage::noteOn (1, n.pitch, (juce::uint8) n.velocity), on);
-        seq.addEvent (juce::MidiMessage::noteOff (1, n.pitch), off);
-    }
-    seq.addEvent (juce::MidiMessage::endOfTrack(), (double) p.lengthSteps * ticksPerStep);
-    seq.sort();
-    seq.updateMatchedPairs();
+        juce::MidiMessageSequence seq;
+        if (tempo)
+        {
+            seq.addEvent (juce::MidiMessage::tempoMetaEvent ((int) (60000000.0 / juce::jmax (20.0, bpm))), 0);
+            seq.addEvent (juce::MidiMessage::timeSignatureMetaEvent (4, 4), 0);
+        }
+        seq.addEvent (juce::MidiMessage::textMetaEvent (3, name), 0);
+        for (const auto& n : notes)
+        {
+            const double on = std::round (n.start * ticksPerStep);
+            const double off = std::round ((n.start + n.length) * ticksPerStep) - 1;
+            seq.addEvent (juce::MidiMessage::noteOn (1, n.pitch, (juce::uint8) n.velocity), on);
+            seq.addEvent (juce::MidiMessage::noteOff (1, n.pitch), juce::jmax (on + 1, off));
+        }
+        seq.addEvent (juce::MidiMessage::endOfTrack(), (double) p.lengthSteps * ticksPerStep);
+        seq.sort();
+        seq.updateMatchedPairs();
+        return seq;
+    };
 
     juce::MidiFile mf;
     mf.setTicksPerQuarterNote (ppq);
-    mf.addTrack (seq);
+    if (what != 2) mf.addTrack (makeTrack (p.notes, "MonoBoy-Lab Melodia", true));
+    if (what != 1 && ! p.chords.empty()) mf.addTrack (makeTrack (p.chords, "MonoBoy-Lab Acordes", what == 2));
+    if (mf.getNumTracks() == 0) return false;
 
     file.deleteFile();
     juce::FileOutputStream out (file);

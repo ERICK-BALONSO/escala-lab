@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(EscalaLab VERSION 0.5.0)
+project(EscalaLab VERSION 0.7.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -28,6 +28,7 @@ juce_add_plugin(EscalaLab
     IS_MIDI_EFFECT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     COPY_PLUGIN_AFTER_BUILD FALSE
+    ICON_BIG Assets/icon.png
     VST3_CATEGORIES Instrument Generator
     FORMATS VST3 Standalone)
 

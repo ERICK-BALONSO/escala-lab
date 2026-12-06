@@ -6,7 +6,9 @@
 #include "SongAnalyzer.h"
 #include <atomic>
 
-class EscalaLabProcessor : public juce::AudioProcessor
+class EscalaLabProcessor : public juce::AudioProcessor,
+                           private juce::AudioProcessorValueTreeState::Listener,
+                           private juce::AsyncUpdater
 {
 public:
     static constexpr int numVariations = 8;
@@ -67,7 +69,23 @@ public:
     double getEffectiveBpm() const;          // el BPM que usa el plugin ahora mismo
     void togglePreview() { setPreviewing (! isPreviewing()); }
 
-    juce::File exportMidiToTempFile();       // para arrastrar a FL Studio
+    juce::File exportMidiToTempFile (int what = 0); // para arrastrar a FL Studio (0 todo, 1 melodía, 2 acordes)
+
+    // ---- Me gusta / no me gusta ----
+    void rateVariation (int i, int rating);  // 1 = me gusta, -1 = no me gusta, 0 = nada
+    int getRating (int i) const { return ratings[(size_t) juce::jlimit (0, numVariations - 1, i)]; }
+    int getNumLikes() const { return (int) likedStyles.size(); }
+
+    // ---- Presets ----
+    juce::StringArray getPresetNames() const;
+    void loadPreset (const juce::String& name);
+    void savePreset (const juce::String& name);
+    juce::File getPresetFolder() const;
+    juce::String currentPreset;
+    bool splashShown = false;
+
+    // Patrón listo para sonar/exportar (con swing, humanizar y acordes si están activos)
+    Pattern getPlaybackPattern() const;
 
     std::atomic<int> patternVersion { 0 };   // cambia cuando la melodía cambia
     juce::MidiKeyboardState keyboardState;   // notas que se tocan desde la interfaz
@@ -84,6 +102,13 @@ private:
     void renderRange (double fromSteps, double toSteps, int startSample, double samplesPerStep,
                       const Pattern& p, juce::MidiBuffer& out);
     void allNotesOff (juce::MidiBuffer& out, int sample);
+    void parameterChanged (const juce::String&, float) override { triggerAsyncUpdate(); }
+    void handleAsyncUpdate() override { refreshPlayback(); }
+    void refreshPlayback();
+    Pattern playPattern;                      // lo que suena (protegido por lock)
+    std::array<int, 8> ratings {};
+    std::vector<int> likedStyles, dislikedStyles;
+    std::vector<std::array<bool, 16>> likedRhythms;
 
     mutable juce::SpinLock lock;
     std::array<Pattern, numVariations> variations;
@@ -101,7 +126,7 @@ private:
     std::atomic<double> hostBpm { 120.0 };
     std::atomic<bool> hostHasBpm { false };
     std::atomic<bool> resetPreview { true };
-    std::array<bool, 128> activeNotes {};
+    std::array<std::array<bool, 128>, 2> activeNotes {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EscalaLabProcessor)
 };

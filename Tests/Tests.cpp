@@ -126,6 +126,79 @@ int main (int argc, char** argv)
         check (pos > 3.5 && pos < 4.5, "1 segundo a 60 BPM = 1 tiempo (4 pasos)");
     }
 
+    // Acordes
+    {
+        p.params.getParameter ("chords")->setValueNotifyingHost (1.0f);
+        p.params.getParameter ("root")->setValueNotifyingHost (p.params.getParameter ("root")->convertTo0to1 (9.0f)); // La
+        p.params.getParameter ("scale1")->setValueNotifyingHost (p.params.getParameter ("scale1")->convertTo0to1 (1.0f));
+        p.params.getParameter ("scale2")->setValueNotifyingHost (0.0f);
+        bool allIn = true, allHave = true; juce::String names;
+        for (int st = 0; st < Styles::numStyles; ++st)
+        {
+            p.params.getParameter ("style")->setValueNotifyingHost (p.params.getParameter ("style")->convertTo0to1 ((float) st));
+            p.generateVariations();
+            const auto pat = p.getPattern();
+            allHave &= ! pat.chords.empty();
+            const auto mask = p.getCombinedMask();
+            for (auto& n : pat.chords) allIn &= mask[(size_t) (n.pitch % 12)];
+            if (st == Styles::Reggaeton) names = pat.chordNames;
+        }
+        std::cout << "     acordes reggaeton en La menor: " << names << "\n";
+        check (allHave, "todos los estilos generan acordes");
+        check (allIn, "los acordes usan solo notas de la escala");
+        auto f = p.exportMidiToTempFile (0);
+        juce::MidiFile mf; { juce::FileInputStream in (f); mf.readFrom (in); }
+        check (mf.getNumTracks() == 2, "el MIDI trae 2 pistas (melodia y acordes)");
+        auto f2 = p.exportMidiToTempFile (2);
+        juce::MidiFile mf2; { juce::FileInputStream in (f2); mf2.readFrom (in); }
+        check (mf2.getNumTracks() == 1, "se puede exportar solo acordes");
+    }
+
+    // Swing y humanizar
+    {
+        Pattern t; t.lengthSteps = 16;
+        for (int i = 0; i < 16; ++i) t.notes.push_back ({ 60, (double) i, 1.0, 100 });
+        auto sw = MelodyGenerator::applyFeel (t, 1.0f, 0.0f);
+        check (std::abs (sw.notes[1].start - 1.5) < 0.01 && std::abs (sw.notes[2].start - 2.0) < 0.01, "swing retrasa solo los contratiempos");
+        auto hu = MelodyGenerator::applyFeel (t, 0.0f, 1.0f);
+        int moved = 0; for (size_t i = 0; i < 16; ++i) moved += std::abs (hu.notes[i].start - t.notes[i].start) > 0.001 || hu.notes[i].velocity != 100;
+        auto hu2 = MelodyGenerator::applyFeel (t, 0.0f, 1.0f);
+        check (moved > 10 && hu2.notes[5].start == hu.notes[5].start, "humanizar mueve las notas (siempre igual, no cambia cada vez)");
+    }
+
+    // Presets
+    {
+        const auto names = p.getPresetNames();
+        std::cout << "     presets: " << names.size() << "\n";
+        p.loadPreset (names[0]);
+        check (p.getRoot() == 9 && p.getScale1() == 8 && p.getEffectiveBpm() == 94.0, "preset de fabrica se carga (La frigia, 94 BPM)");
+        p.savePreset ("Prueba Test");
+        p.params.getParameter ("root")->setValueNotifyingHost (0.0f);
+        p.loadPreset ("* Prueba Test");
+        check (p.getRoot() == 9 && p.getPresetNames().contains ("* Prueba Test"), "guardar y cargar tu propio preset");
+        p.getPresetFolder().getChildFile ("Prueba Test.mbpreset").deleteFile();
+    }
+
+    // Me gusta
+    {
+        p.params.getParameter ("style")->setValueNotifyingHost (1.0f); // sorpresa
+        p.params.getParameter ("useRhythm")->setValueNotifyingHost (0.0f);
+        p.generateVariations();
+        p.selectVariation (2);
+        const int likedStyle = p.getPattern().styleId;
+        p.rateVariation (2, 1);
+        int same = 0;
+        for (int g = 0; g < 5; ++g) { p.generateVariations(); for (int v = 0; v < 8; ++v) { p.selectVariation (v); same += p.getPattern().styleId == likedStyle; } }
+        std::cout << "     variaciones del estilo que te gusto: " << same << "/40\n";
+        check (same >= 22, "despues de 'me gusta' la mayoria se parecen");
+        p.selectVariation (0);
+        const int bad = p.getPattern().styleId;
+        p.rateVariation (0, -1);
+        int badCount = 0;
+        for (int g = 0; g < 5; ++g) { p.generateVariations(); for (int v = 5; v < 8; ++v) { p.selectVariation (v); badCount += p.getPattern().styleId == bad && bad != likedStyle; } }
+        check (badCount == 0, "'no me gusta' evita ese estilo en Sorpresa");
+    }
+
     // Sonidos: cada uno suena, sin ruido raro, y con volumen parecido
     {
         bool allOk = true;

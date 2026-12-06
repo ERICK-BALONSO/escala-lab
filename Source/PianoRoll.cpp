@@ -9,6 +9,7 @@ PianoRoll::PianoRoll (EscalaLabProcessor& p) : proc (p)
 void PianoRoll::refreshFromProcessor()
 {
     pattern = proc.getPattern();
+    showChords = proc.params.getRawParameterValue ("chords")->load() > 0.5f;
     repaint();
 }
 
@@ -96,6 +97,20 @@ void PianoRoll::paint (juce::Graphics& g)
         g.drawVerticalLine ((int) x, 0.0f, (float) getHeight());
     }
 
+    // ---- Acordes (verdes, detrás de la melodía) ----
+    if (showChords)
+        for (const auto& n : pattern.chords)
+        {
+            if (n.pitch < EscalaLabProcessor::lowestNote || n.pitch > EscalaLabProcessor::highestNote) continue;
+            juce::Rectangle<float> r ((float) (keyWidth + n.start * sw) + 1.0f, (float) yForPitch (n.pitch) + 2.0f,
+                                      (float) (n.length * sw) - 2.0f, (float) rowHeight - 5.0f);
+            const bool playing = playhead >= n.start && playhead < n.start + n.length;
+            g.setColour (Theme::neon.withAlpha (playing ? 0.75f : 0.35f));
+            g.fillRoundedRectangle (r, 3.0f);
+            g.setColour (Theme::neon.withAlpha (playing ? 1.0f : 0.7f));
+            g.drawRoundedRectangle (r, 3.0f, 0.8f);
+        }
+
     // ---- Notas ----
     for (const auto& n : pattern.notes)
     {
@@ -104,9 +119,17 @@ void PianoRoll::paint (juce::Graphics& g)
                                   (float) (n.length * sw) - 2.0f, (float) rowHeight - 3.0f);
         const bool rootNote = n.pitch % 12 == root;
         const auto c = (! inScale ? Theme::noteOut : (rootNote ? Theme::noteRoot : Theme::note)).withMultipliedBrightness (0.65f + n.velocity / 360.0f);
-        g.setColour (c.withAlpha (0.18f));
+        // la nota que está sonando brilla
+        const bool playing = playhead >= n.start && playhead < n.start + n.length;
+        if (playing)
+        {
+            Theme::drawGlow (g, r.getCentre(), juce::jmax (r.getWidth(), 24.0f) * 0.9f, c.withAlpha (0.45f));
+            r = r.expanded (1.5f, 1.0f);
+        }
+        g.setColour (c.withAlpha (playing ? 0.4f : 0.18f));
         g.fillRoundedRectangle (r.expanded (2.0f), 5.0f);             // brillo alrededor
-        g.setGradientFill (juce::ColourGradient (c.brighter (0.35f), r.getX(), r.getY(), c.darker (0.25f), r.getX(), r.getBottom(), false));
+        const auto cc = playing ? c.brighter (0.5f) : c;
+        g.setGradientFill (juce::ColourGradient (cc.brighter (0.35f), r.getX(), r.getY(), cc.darker (0.25f), r.getX(), r.getBottom(), false));
         g.fillRoundedRectangle (r, 4.0f);
         g.setColour (juce::Colours::white.withAlpha (0.35f));        // reflejo tipo vidrio
         g.fillRoundedRectangle (r.withHeight (r.getHeight() * 0.4f).reduced (1.5f, 1.0f), 3.0f);
@@ -117,8 +140,11 @@ void PianoRoll::paint (juce::Graphics& g)
     // ---- Línea de reproducción ----
     if (playhead >= 0.0)
     {
+        const float px = (float) (keyWidth + playhead * sw);
+        g.setGradientFill (juce::ColourGradient (Theme::playhead.withAlpha (0.0f), px - 18.0f, 0, Theme::playhead.withAlpha (0.18f), px, 0, false));
+        g.fillRect (px - 18.0f, 0.0f, 18.0f, (float) getHeight());   // estela
         g.setColour (Theme::playhead);
-        g.fillRect ((float) (keyWidth + playhead * sw), 0.0f, 2.0f, (float) getHeight());
+        g.fillRect (px, 0.0f, 2.0f, (float) getHeight());
     }
 }
 

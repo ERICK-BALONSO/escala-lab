@@ -26,6 +26,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout EscalaLabProcessor::createLa
     l.add (std::make_unique<AudioParameterInt> (ParameterID { "bpm", 1 }, "BPM", 40, 220, 120));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "followHost", 1 }, "Seguir tempo de FL", true));
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { "sound", 1 }, "Sonido", Sounds::names(), 0));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "swing", 1 }, "Swing", 0.0f, 1.0f, 0.0f));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "humanize", 1 }, "Humanizar", 0.0f, 1.0f, 0.0f));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "chords", 1 }, "Acordes", false));
     return l;
 }
 
@@ -35,6 +38,7 @@ EscalaLabProcessor::EscalaLabProcessor()
 {
     for (int i = 0; i < 10; ++i) synth.addVoice (new Sounds::Voice (soundPreset));
     synth.addSound (new Sounds::Sound());
+    for (auto id : { "swing", "humanize", "chords" }) params.addParameterListener (id, this);
     generateVariations();
 }
 
@@ -78,13 +82,31 @@ void EscalaLabProcessor::generateVariations()
     s.useRhythm = params.getRawParameterValue ("useRhythm")->load() > 0.5f;
     s.rhythm = getRhythm();
     const int style = (int) params.getRawParameterValue ("style")->load();
+    s.withChords = params.getRawParameterValue ("chords")->load() > 0.5f;
+    juce::Random lr (nextSeed);
+    std::vector<int> allowedStyles;
+    for (int st = 0; st < Styles::numStyles; ++st)
+        if (std::find (dislikedStyles.begin(), dislikedStyles.end(), st) == dislikedStyles.end()) allowedStyles.push_back (st);
+    if (allowedStyles.empty()) for (int st = 0; st < Styles::numStyles; ++st) allowedStyles.push_back (st);
 
     std::array<Pattern, numVariations> fresh;
     for (int i = 0; i < numVariations; ++i)
     {
-        // "Sorpresa": cada variación con un estilo distinto
-        s.style = style >= Styles::sorpresa ? (i + (int) (nextSeed % Styles::numStyles)) % Styles::numStyles : style;
-        fresh[(size_t) i] = MelodyGenerator::generate (s, nextSeed + i * 7919);
+        // "Sorpresa": cada variación con un estilo distinto (sin los que no te gustaron)
+        auto si = s;
+        si.style = style >= Styles::sorpresa ? allowedStyles[(size_t) ((i + (int) (nextSeed % 97)) % (int) allowedStyles.size())] : style;
+        // Me gusta: la mayoría de las variaciones se parecen a las que te gustaron
+        if (! likedStyles.empty() && i < 5)
+        {
+            if (style >= Styles::sorpresa) si.style = likedStyles[(size_t) lr.nextInt ((int) likedStyles.size())];
+            if (! si.useRhythm && ! likedRhythms.empty() && lr.nextFloat() < 0.6f)
+            {
+                si.useRhythm = true;
+                si.rhythm = likedRhythms[(size_t) lr.nextInt ((int) likedRhythms.size())];
+                si.rhythmFreedom = 0.25f;
+            }
+        }
+        fresh[(size_t) i] = MelodyGenerator::generate (si, nextSeed + i * 7919);
     }
     nextSeed += 104729;
 
@@ -92,8 +114,53 @@ void EscalaLabProcessor::generateVariations()
         const juce::SpinLock::ScopedLockType sl (lock);
         variations = fresh;
     }
+    ratings.fill (0);
     selected = 0;
     resetPreview = true;
+    refreshPlayback();
+    ++patternVersion;
+}
+
+void EscalaLabProcessor::refreshPlayback()
+{
+    auto p = MelodyGenerator::applyFeel (getPattern(), params.getRawParameterValue ("swing")->load(),
+                                         params.getRawParameterValue ("humanize")->load());
+    if (params.getRawParameterValue ("chords")->load() < 0.5f) p.chords.clear();
+    const juce::SpinLock::ScopedLockType sl (lock);
+    playPattern = std::move (p);
+}
+
+Pattern EscalaLabProcessor::getPlaybackPattern() const
+{
+    const juce::SpinLock::ScopedLockType sl (lock);
+    return playPattern;
+}
+
+void EscalaLabProcessor::rateVariation (int i, int rating)
+{
+    i = juce::jlimit (0, numVariations - 1, i);
+    ratings[(size_t) i] = rating;
+    Pattern p;
+    {
+        const juce::SpinLock::ScopedLockType sl (lock);
+        p = variations[(size_t) i];
+    }
+    if (rating > 0)
+    {
+        likedStyles.push_back (p.styleId);
+        std::array<bool, 16> rh {};
+        for (auto& n : p.notes) if (n.start < 16) rh[(size_t) juce::jlimit (0, 15, (int) n.start)] = true;
+        likedRhythms.push_back (rh);
+        if (likedStyles.size() > 12) { likedStyles.erase (likedStyles.begin()); likedRhythms.erase (likedRhythms.begin()); }
+        dislikedStyles.erase (std::remove (dislikedStyles.begin(), dislikedStyles.end(), p.styleId), dislikedStyles.end());
+    }
+    else if (rating < 0)
+    {
+        // si ya no te gustó 2 veces un estilo, se deja de usar en "Sorpresa"
+        const int count = (int) std::count (dislikedStyles.begin(), dislikedStyles.end(), p.styleId);
+        dislikedStyles.push_back (p.styleId);
+        juce::ignoreUnused (count);
+    }
     ++patternVersion;
 }
 
@@ -106,6 +173,7 @@ double EscalaLabProcessor::getEffectiveBpm() const
 void EscalaLabProcessor::selectVariation (int i)
 {
     selected = juce::jlimit (0, numVariations - 1, i);
+    refreshPlayback();
     ++patternVersion;
 }
 
@@ -121,6 +189,7 @@ void EscalaLabProcessor::setPattern (const Pattern& p)
         const juce::SpinLock::ScopedLockType sl (lock);
         variations[(size_t) selected.load()] = p;
     }
+    refreshPlayback();
     ++patternVersion;
 }
 
@@ -148,16 +217,17 @@ void EscalaLabProcessor::setPreviewing (bool shouldPlay)
     previewing = shouldPlay;
 }
 
-juce::File EscalaLabProcessor::exportMidiToTempFile()
+juce::File EscalaLabProcessor::exportMidiToTempFile (int what)
 {
-    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("EscalaLab");
+    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("MonoBoy-Lab");
     dir.createDirectory();
 
     juce::String name = "MonoBoy_" + Scales::shortNoteName (getRoot() + 12).dropLastCharacters (1) + "_"
                         + juce::String (Scales::all()[(size_t) getScale1()].name).removeCharacters (" ()")
-                        + "_v" + juce::String (getSelectedVariation() + 1) + ".mid";
+                        + "_v" + juce::String (getSelectedVariation() + 1)
+                        + (what == 1 ? "_melodia" : what == 2 ? "_acordes" : "") + ".mid";
     const auto file = dir.getChildFile (name);
-    if (MelodyGenerator::writeMidiFile (getPattern(), getEffectiveBpm(), file))
+    if (MelodyGenerator::writeMidiFile (getPlaybackPattern(), getEffectiveBpm(), file, what))
         return file;
     return {};
 }
@@ -192,12 +262,13 @@ void EscalaLabProcessor::applySongRhythm (const SongAnalysis& a)
 // ---------- Reproducción ----------
 void EscalaLabProcessor::allNotesOff (juce::MidiBuffer& out, int sample)
 {
-    for (int n = 0; n < 128; ++n)
-        if (activeNotes[(size_t) n])
-        {
-            out.addEvent (juce::MidiMessage::noteOff (1, n), sample);
-            activeNotes[(size_t) n] = false;
-        }
+    for (int ch = 0; ch < 2; ++ch)
+        for (int n = 0; n < 128; ++n)
+            if (activeNotes[(size_t) ch][(size_t) n])
+            {
+                out.addEvent (juce::MidiMessage::noteOff (ch + 1, n), sample);
+                activeNotes[(size_t) ch][(size_t) n] = false;
+            }
 }
 
 void EscalaLabProcessor::renderRange (double from, double to, int startSample, double samplesPerStep,
@@ -217,24 +288,30 @@ void EscalaLabProcessor::renderRange (double from, double to, int startSample, d
 
         auto toSample = [&] (double pos) { return base + (int) ((pos - a) * samplesPerStep); };
 
-        for (const auto& n : p.notes)
+        // canal 1 = melodía, canal 2 = acordes
+        for (int ch = 0; ch < 2; ++ch)
         {
-            const double end = juce::jmin (n.start + n.length, L);
-            if (end > a && end <= b && activeNotes[(size_t) n.pitch])
+            const auto& list = ch == 0 ? p.notes : p.chords;
+            auto& active = activeNotes[(size_t) ch];
+            for (const auto& n : list)
             {
-                out.addEvent (juce::MidiMessage::noteOff (1, n.pitch), juce::jmax (startSample, toSample (end) - 1));
-                activeNotes[(size_t) n.pitch] = false;
+                const double end = juce::jmin (n.start + n.length, L);
+                if (end > a && end <= b && active[(size_t) n.pitch])
+                {
+                    out.addEvent (juce::MidiMessage::noteOff (ch + 1, n.pitch), juce::jmax (startSample, toSample (end) - 1));
+                    active[(size_t) n.pitch] = false;
+                }
             }
-        }
-        for (const auto& n : p.notes)
-        {
-            if (n.start >= a && n.start < b)
+            for (const auto& n : list)
             {
-                const int s = toSample (n.start);
-                if (activeNotes[(size_t) n.pitch])
-                    out.addEvent (juce::MidiMessage::noteOff (1, n.pitch), s);
-                out.addEvent (juce::MidiMessage::noteOn (1, n.pitch, (juce::uint8) n.velocity), s);
-                activeNotes[(size_t) n.pitch] = true;
+                if (n.start >= a && n.start < b)
+                {
+                    const int s = toSample (n.start);
+                    if (active[(size_t) n.pitch])
+                        out.addEvent (juce::MidiMessage::noteOff (ch + 1, n.pitch), s);
+                    out.addEvent (juce::MidiMessage::noteOn (ch + 1, n.pitch, (juce::uint8) (ch == 0 ? n.velocity : n.velocity * 3 / 4)), s);
+                    active[(size_t) n.pitch] = true;
+                }
             }
         }
 
@@ -275,7 +352,7 @@ void EscalaLabProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         const juce::SpinLock::ScopedTryLockType tl (lock);
         if (tl.isLocked())
         {
-            p = variations[(size_t) selected.load()];
+            p = playPattern;
             gotPattern = true;
         }
     }
@@ -337,6 +414,14 @@ void EscalaLabProcessor::getStateInformation (juce::MemoryBlock& destData)
             ne->setAttribute ("v", n.velocity);
         }
         pe->setAttribute ("d", variations[(size_t) v].description);
+        pe->setAttribute ("cn", variations[(size_t) v].chordNames);
+        pe->setAttribute ("st", variations[(size_t) v].styleId);
+        for (auto& n : variations[(size_t) v].chords)
+        {
+            auto* ce = pe->createNewChildElement ("C");
+            ce->setAttribute ("p", n.pitch); ce->setAttribute ("s", n.start);
+            ce->setAttribute ("l", n.length); ce->setAttribute ("v", n.velocity);
+        }
     }
     copyXmlToBinary (*xml, destData);
 }
@@ -360,6 +445,11 @@ void EscalaLabProcessor::setStateInformation (const void* data, int sizeInBytes)
             auto& pat = loaded[(size_t) v++];
             pat.lengthSteps = pe->getIntAttribute ("length", 64);
             pat.description = pe->getStringAttribute ("d");
+            pat.chordNames = pe->getStringAttribute ("cn");
+            pat.styleId = pe->getIntAttribute ("st");
+            for (auto* ce : pe->getChildWithTagNameIterator ("C"))
+                pat.chords.push_back ({ ce->getIntAttribute ("p"), ce->getDoubleAttribute ("s"),
+                                        ce->getDoubleAttribute ("l"), ce->getIntAttribute ("v", 90) });
             for (auto* ne : pe->getChildWithTagNameIterator ("N"))
                 pat.notes.push_back ({ ne->getIntAttribute ("p"), ne->getDoubleAttribute ("s"),
                                        ne->getDoubleAttribute ("l"), ne->getIntAttribute ("v", 100) });
@@ -375,9 +465,114 @@ void EscalaLabProcessor::setStateInformation (const void* data, int sizeInBytes)
 
     if (xml->hasTagName (params.state.getType()))
         params.replaceState (juce::ValueTree::fromXml (*xml));
+    refreshPlayback();
     ++patternVersion;
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new EscalaLabProcessor(); }
 
 juce::AudioProcessorEditor* EscalaLabProcessor::createEditor() { return new EscalaLabEditor (*this); }
+
+// ---------- Presets ----------
+namespace
+{
+    struct FactoryPreset
+    {
+        const char* name;
+        int root, scale1, scale2, style, sound, bpm, bars, octave;
+        float density, jumps, swing, humanize;
+        bool chords;
+        const char* rhythm;
+    };
+
+    // scale2: -1 = ninguna. escalas: 0 Mayor, 1 Menor nat, 2 Menor arm, 4 Penta may, 5 Penta men, 7 Dorica, 8 Frigia, 12 Frigia dom
+    // estilos: ver Styles::Id;  sonidos: ver Sounds::Id
+    const FactoryPreset factoryPresets[] = {
+        { "Reggaeton oscuro (La frigia)",   9, 8, -1, Styles::Reggaeton, Sounds::LeadReggaeton, 94, 2, 4, 0.55f, 0.25f, 0.0f, 0.25f, true, "x..x..x.x..x..x." },
+        { "Reggaeton romantico (Sol men)",   7, 1, -1, Styles::Reggaeton, Sounds::PianoElectrico, 90, 2, 4, 0.5f, 0.3f, 0.0f, 0.3f, true, "x..x..x...x..x.." },
+        { "Trap triste (Do# men arm)",       1, 2, -1, Styles::Trap, Sounds::Campanas, 140, 2, 4, 0.6f, 0.35f, 0.0f, 0.2f, true, "x..x..x...x.x..." },
+        { "Drill oscuro (Fa# men arm)",      6, 2, -1, Styles::Trap, Sounds::Flauta, 142, 2, 4, 0.55f, 0.5f, 0.0f, 0.2f, false, "x..x.x..x..x.x.x" },
+        { "Afrobeat feliz (Sol mayor)",      7, 0, 4, Styles::Afrobeat, Sounds::GuitarraAfro, 105, 2, 4, 0.5f, 0.3f, 0.45f, 0.35f, true, "x..x..x...x..x.." },
+        { "Afro emotivo (Re dorica)",        2, 7, -1, Styles::Afrobeat, Sounds::Marimba, 102, 2, 4, 0.5f, 0.3f, 0.4f, 0.35f, true, "x.x..x.x..x.x..." },
+        { "Dancehall (Re menor)",            2, 1, 5, Styles::Dancehall, Sounds::Organo, 100, 2, 4, 0.55f, 0.3f, 0.2f, 0.3f, true, "x..x..x...x.x..." },
+        { "Corrido tumbado (Mi frigia dom)", 4, 12, -1, Styles::Regional, Sounds::GuitarraAfro, 120, 2, 4, 0.65f, 0.4f, 0.0f, 0.3f, false, "x.xx.xx.x.xx.xx." },
+        { "R&B lo-fi (Fa dorica)",           5, 7, -1, Styles::RnB, Sounds::PianoElectrico, 85, 2, 4, 0.4f, 0.35f, 0.5f, 0.4f, true, "x.....x...x....." },
+    };
+}
+
+juce::File EscalaLabProcessor::getPresetFolder() const
+{
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+               .getChildFile ("MonoBoy-Lab").getChildFile ("Presets");
+}
+
+juce::StringArray EscalaLabProcessor::getPresetNames() const
+{
+    juce::StringArray names;
+    for (auto& f : factoryPresets) names.add (f.name);
+    for (auto& f : getPresetFolder().findChildFiles (juce::File::findFiles, false, "*.mbpreset"))
+        names.addIfNotAlreadyThere ("* " + f.getFileNameWithoutExtension());
+    return names;
+}
+
+void EscalaLabProcessor::loadPreset (const juce::String& name)
+{
+    for (auto& f : factoryPresets)
+        if (name == f.name)
+        {
+            setParamValue ("root", (float) f.root);
+            setParamValue ("scale1", (float) f.scale1);
+            setParamValue ("scale2", (float) (f.scale2 + 1)); // 0 = Ninguna
+            setParamValue ("style", (float) f.style);
+            setParamValue ("sound", (float) f.sound);
+            setParamValue ("followHost", 0.0f);
+            setParamValue ("bpm", (float) f.bpm);
+            setParamValue ("bars", (float) (f.bars == 1 ? 0 : f.bars == 2 ? 1 : f.bars == 4 ? 2 : 3));
+            setParamValue ("octave", (float) f.octave);
+            setParamValue ("density", f.density);
+            setParamValue ("jumps", f.jumps);
+            setParamValue ("swing", f.swing);
+            setParamValue ("humanize", f.humanize);
+            setParamValue ("chords", f.chords ? 1.0f : 0.0f);
+            std::array<bool, 16> rh {};
+            for (int i = 0; i < 16; ++i) rh[(size_t) i] = f.rhythm[i] == 'x';
+            setRhythm (rh);
+            currentPreset = name;
+            generateVariations();
+            return;
+        }
+
+    const auto file = getPresetFolder().getChildFile (name.fromFirstOccurrenceOf ("* ", false, false) + ".mbpreset");
+    if (auto xml = juce::XmlDocument::parse (file))
+    {
+        for (auto* pe : xml->getChildWithTagNameIterator ("P"))
+            setParamValue (pe->getStringAttribute ("id"), (float) pe->getDoubleAttribute ("v"));
+        const auto r = xml->getStringAttribute ("rhythm");
+        std::array<bool, 16> rh {};
+        for (int i = 0; i < 16 && i < r.length(); ++i) rh[(size_t) i] = r[i] == '1';
+        setRhythm (rh);
+        currentPreset = name;
+        generateVariations();
+    }
+}
+
+void EscalaLabProcessor::savePreset (const juce::String& rawName)
+{
+    const auto name = juce::File::createLegalFileName (rawName.trim());
+    if (name.isEmpty()) return;
+    juce::XmlElement xml ("MonoBoyPreset");
+    for (auto id : { "root", "scale1", "scale2", "style", "sound", "bpm", "followHost", "bars", "octave",
+                     "density", "jumps", "swing", "humanize", "chords", "useRhythm" })
+        if (auto* p = dynamic_cast<juce::RangedAudioParameter*> (params.getParameter (id)))
+        {
+            auto* pe = xml.createNewChildElement ("P");
+            pe->setAttribute ("id", id);
+            pe->setAttribute ("v", p->convertFrom0to1 (p->getValue()));
+        }
+    juce::String r;
+    for (bool b : getRhythm()) r << (b ? "1" : "0");
+    xml.setAttribute ("rhythm", r);
+    getPresetFolder().createDirectory();
+    xml.writeTo (getPresetFolder().getChildFile (name + ".mbpreset"));
+    currentPreset = "* " + name;
+}

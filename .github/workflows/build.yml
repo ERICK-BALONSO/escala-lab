@@ -17,6 +17,20 @@ jobs:
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
       - name: Compilar
         run: cmake --build build --config Release --target EscalaLab_VST3 EscalaLab_Standalone
+      - name: Crear instalador (.exe)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc installer\MonoBoy-Lab.iss
+      - name: Subir instalador
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MonoBoy-Lab-Instalador-Windows
+          path: build/installer/*.exe
       - name: Subir resultado
         uses: actions/upload-artifact@v4
         with:

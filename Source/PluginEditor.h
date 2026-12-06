@@ -24,7 +24,7 @@ private:
 class DragZone : public juce::Component
 {
 public:
-    explicit DragZone (EscalaLabProcessor& p) : proc (p) {}
+    DragZone (EscalaLabProcessor& p, int whatToExport = 0, juce::String t = {}) : proc (p), what (whatToExport), title (std::move (t)) {}
     void paint (juce::Graphics&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override { dragging = false; repaint(); }
@@ -32,7 +32,25 @@ public:
     void mouseExit (const juce::MouseEvent&) override { hover = false; repaint(); }
 private:
     EscalaLabProcessor& proc;
+    int what = 0;
+    juce::String title;
     bool dragging = false, hover = false;
+};
+
+// Pantalla de inicio con el logo (se desvanece sola).
+class SplashScreen : public juce::Component, private juce::Timer
+{
+public:
+    explicit SplashScreen (juce::Image img) : logo (std::move (img)) { startTimerHz (60); }
+    void paint (juce::Graphics&) override;
+    void mouseUp (const juce::MouseEvent&) override { dismiss(); }
+    std::function<void()> onDone;
+private:
+    void timerCallback() override;
+    void dismiss();
+    juce::Image logo;
+    double t = 0.0;
+    bool leaving = false;
 };
 
 class EscalaLabEditor : public juce::AudioProcessorEditor,
@@ -72,6 +90,18 @@ private:
     juce::TextButton generateButton { "Generar melodias" };
     std::array<juce::TextButton, EscalaLabProcessor::numVariations> variationButtons;
     juce::TextButton playButton { "Play (Enter)" }, clearButton { "Limpiar" }, saveButton { "Guardar .mid" };
+    juce::TextButton likeButton { "Me gusta" }, dislikeButton { "No me gusta" };
+    juce::ComboBox presetBox;
+    juce::TextButton savePresetButton { "+" }, midiHelpButton { "MIDI directo a FL" };
+    juce::Label swingLabel, humanizeLabel;
+    juce::Slider swingSlider, humanizeSlider;
+    std::unique_ptr<SliderAttach> swingAtt, humanizeAtt;
+    juce::ToggleButton chordsToggle { "Acordes" };
+    std::unique_ptr<ButtonAttach> chordsAtt;
+    void refreshPresetBox();
+    void askPresetName();
+    void showMidiHelp();
+    void updateLikeButtons();
 
     juce::Label barsLabel, octaveLabel, densityLabel, jumpsLabel, volumeLabel, styleNameLabel, bpmLabel, descLabel;
     juce::ComboBox styleBox;
@@ -92,15 +122,18 @@ private:
 
     PianoRoll roll;
     juce::Viewport rollViewport;
-    DragZone dragZone;
+    DragZone dragZone { proc, 0, juce::String::fromUTF8 ("\xe2\x86\x97  Arrastra a FL Studio (MIDI)") };
+    DragZone melodyDrag { proc, 1, "Solo melodia" };
+    DragZone chordsDrag { proc, 2, "Solo acordes" };
+    std::unique_ptr<SplashScreen> splash;
     juce::Label tipLabel;
 
     std::unique_ptr<juce::FileChooser> chooser;
     juce::TextButton songButton { "Analizar cancion" };
     juce::ComboBox soundBox;
     std::unique_ptr<ComboAttach> soundAtt;
-    SongPanel songPanel { proc };
     juce::Image logo;
+    SongPanel songPanel { proc };
     int lastPatternVersion = -1;
     std::array<bool, 12> lastMask1 {}, lastMask2 {};
     int lastRoot = -1;

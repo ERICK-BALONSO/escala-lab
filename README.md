@@ -2,7 +2,14 @@
 
 Plugin VST3 para FL Studio (y otros DAW) que te ayuda a hacer melodías sin saber teoría musical.
 
-## Qué hace (versión 0.5)
+## Qué hace (versión 0.7)
+- **Pantalla de inicio**, logo y diseño verde neón.
+- **Acordes**: progresiones en la misma escala según el estilo; la melodía se acomoda a los acordes. Exporta melodía y acordes juntos o por separado.
+- **Swing** y **Humanizar** para que el MIDI no suene robótico.
+- **Presets**: 9 listos (reggaetón, trap, drill, afrobeat, dancehall, corridos, R&B) y puedes guardar los tuyos.
+- **Me gusta / No me gusta**: las siguientes melodías se parecen a las que te gustan.
+- **MIDI directo a FL**: el plugin manda melodía (canal 1) y acordes (canal 2) por su salida MIDI.
+
 - **Piano roll horizontal** con las filas de la escala pintadas de color.
   - Morado = tónica (la nota "casa"), azul = Escala 1, naranja = Escala 2, verde = nota que está en las dos.
 - **15 escalas** con una descripción del sentimiento (alegre, triste, trap, reggaetón, árabe...).
@@ -23,6 +30,7 @@ Plugin VST3 para FL Studio (y otros DAW) que te ayuda a hacer melodías sin sabe
 - Separa la canción en **Batería**, **Bajo** y **Melodía y acordes** (separación básica sin IA) para arrastrarlas a FL.
 
 ## Cómo usarlo en FL Studio
+0. Lo más fácil: corre el instalador `MonoBoy-Lab-Instalador-x.x.x.exe`.
 1. Copia `MonoBoy-Lab.vst3` a `C:\Program Files\Common Files\VST3\`.
 2. En FL Studio: *Options > Manage plugins > Find more plugins*.
 3. Agrega **MonoBoy-Lab** como instrumento en el Channel Rack.

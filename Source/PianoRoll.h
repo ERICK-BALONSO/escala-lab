@@ -21,6 +21,7 @@ public:
     int getTotalHeight() const { return (EscalaLabProcessor::highestNote - EscalaLabProcessor::lowestNote + 1) * rowHeight; }
     int yForPitch (int pitch) const { return (EscalaLabProcessor::highestNote - pitch) * rowHeight; }
     void refreshFromProcessor();
+    bool showChords = true;
     void setPlayhead (double steps) { if (steps != playhead) { playhead = steps; repaint(); } }
 
     std::function<void (int pitch)> onPreviewNote;
