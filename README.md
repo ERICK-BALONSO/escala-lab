@@ -2,12 +2,13 @@
 
 Plugin VST3 para FL Studio (y otros DAW) que te ayuda a hacer melodías sin saber teoría musical.
 
-## Qué hace (versión 0.4)
+## Qué hace (versión 0.5)
 - **Piano roll horizontal** con las filas de la escala pintadas de color.
   - Morado = tónica (la nota "casa"), azul = Escala 1, naranja = Escala 2, verde = nota que está en las dos.
 - **15 escalas** con una descripción del sentimiento (alegre, triste, trap, reggaetón, árabe...).
 - **Combinar 2 escalas** (por ejemplo Pentatónica menor + Blues).
-- **Estilos**: Libre, Pop pegajoso, Trap/Drill, Reggaetón, R&B/Lo-fi, Arpegio, Balada, Regional/Corridos, Electrónica/Hook, y *Sorpresa* (cada variación de un estilo distinto). Cada melodía tiene una forma de frase (AABA, ABAB...) y una dirección (sube, baja, en ola...).
+- **Sonidos para escuchar** (11): pluck, campanas, piano eléctrico, flauta, lead reggaetón, 808, marimba/kalimba, guitarra afro, órgano, pad y bajo synth. El MIDI que exportas es el mismo.
+- **Estilos**: Libre, Pop pegajoso, Trap/Drill, Reggaetón, R&B/Lo-fi, Arpegio, Balada, Regional/Corridos, Electrónica/Hook, Dancehall, Afrobeat, y *Sorpresa* (cada variación de un estilo distinto). Cada melodía tiene una forma de frase (AABA, ABAB...) y una dirección (sube, baja, en ola...).
 - **Generar melodías**: crea 8 variaciones de una vez (teclas 1-8 para cambiar). Puedes controlar compases, octava, cuántas notas y qué tan grandes son los saltos.
 - **Ritmo de ejemplo**: marca un ritmo en los 16 cuadros, activa "Usar mi ritmo" y las melodías lo siguen.
 - **Editar a mano**: clic = poner nota, arrastrar = mover, borde derecho = alargar, clic derecho o doble clic = borrar.

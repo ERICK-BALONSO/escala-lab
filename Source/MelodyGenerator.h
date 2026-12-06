@@ -22,7 +22,7 @@ struct Pattern
 // Estilos de melodía. Cada uno tiene sus propios ritmos, largo de notas y forma de moverse.
 namespace Styles
 {
-    enum Id { Libre = 0, Pop, Trap, Reggaeton, RnB, Arpegio, Balada, Regional, Electronica, numStyles };
+    enum Id { Libre = 0, Pop, Trap, Reggaeton, RnB, Arpegio, Balada, Regional, Electronica, Dancehall, Afrobeat, numStyles };
     juce::StringArray names();   // incluye "Sorpresa (mezcla)" al final
     constexpr int sorpresa = numStyles;
 }

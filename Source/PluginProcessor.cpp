@@ -2,61 +2,7 @@
 #include "PluginEditor.h"
 #include <cmath>
 
-// ---------- Sonido sencillo para escuchar la melodía ----------
-namespace
-{
-    struct SimpleSound : juce::SynthesiserSound
-    {
-        bool appliesToNote (int) override { return true; }
-        bool appliesToChannel (int) override { return true; }
-    };
-
-    struct SimpleVoice : juce::SynthesiserVoice
-    {
-        bool canPlaySound (juce::SynthesiserSound* s) override { return dynamic_cast<SimpleSound*> (s) != nullptr; }
-
-        void startNote (int note, float velocity, juce::SynthesiserSound*, int) override
-        {
-            phase = 0.0;
-            freq = juce::MidiMessage::getMidiNoteInHertz (note);
-            level = velocity * 0.22f;
-            adsr.setSampleRate (getSampleRate());
-            adsr.setParameters ({ 0.005f, 0.25f, 0.55f, 0.18f });
-            adsr.noteOn();
-        }
-
-        void stopNote (float, bool allowTailOff) override
-        {
-            if (allowTailOff) adsr.noteOff();
-            else { adsr.reset(); clearCurrentNote(); }
-        }
-
-        void pitchWheelMoved (int) override {}
-        void controllerMoved (int, int) override {}
-
-        void renderNextBlock (juce::AudioBuffer<float>& out, int start, int num) override
-        {
-            if (! isVoiceActive()) return;
-            const double inc = freq / getSampleRate();
-            for (int i = 0; i < num; ++i)
-            {
-                // seno + un poco de triángulo = sonido tipo "pluck" suave
-                const double tri = 2.0 * std::abs (2.0 * (phase - std::floor (phase + 0.5))) - 1.0;
-                const float s = (float) (0.75 * std::sin (juce::MathConstants<double>::twoPi * phase) + 0.25 * tri)
-                                * level * adsr.getNextSample();
-                for (int ch = 0; ch < out.getNumChannels(); ++ch)
-                    out.addSample (ch, start + i, s);
-                phase += inc;
-                if (phase >= 1.0) phase -= 1.0;
-            }
-            if (! adsr.isActive()) clearCurrentNote();
-        }
-
-        double phase = 0.0, freq = 440.0;
-        float level = 0.0f;
-        juce::ADSR adsr;
-    };
-}
+#include "Sounds.h"
 
 // ---------- Parámetros ----------
 juce::AudioProcessorValueTreeState::ParameterLayout EscalaLabProcessor::createLayout()
@@ -79,6 +25,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout EscalaLabProcessor::createLa
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { "style", 1 }, "Estilo", Styles::names(), Styles::sorpresa));
     l.add (std::make_unique<AudioParameterInt> (ParameterID { "bpm", 1 }, "BPM", 40, 220, 120));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "followHost", 1 }, "Seguir tempo de FL", true));
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "sound", 1 }, "Sonido", Sounds::names(), 0));
     return l;
 }
 
@@ -86,8 +33,8 @@ EscalaLabProcessor::EscalaLabProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       params (*this, nullptr, "EscalaLab", createLayout())
 {
-    for (int i = 0; i < 8; ++i) synth.addVoice (new SimpleVoice());
-    synth.addSound (new SimpleSound());
+    for (int i = 0; i < 10; ++i) synth.addVoice (new Sounds::Voice (soundPreset));
+    synth.addSound (new Sounds::Sound());
     generateVariations();
 }
 
@@ -300,6 +247,7 @@ void EscalaLabProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 {
     juce::ScopedNoDenormals noDenormals;
     buffer.clear();
+    soundPreset = (int) params.getRawParameterValue ("sound")->load();
     const int numSamples = buffer.getNumSamples();
 
     bool hostPlaying = false;

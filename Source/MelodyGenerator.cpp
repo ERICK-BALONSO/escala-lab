@@ -40,6 +40,10 @@ namespace
                                     Short, 0.2f, 0.10f, false, 0.0f, 0 },
             { "Electronica / Hook", { "x.x.x.x.x.x.x.x.", "x..x..x..x..x.x.", "x.xx.xx.x.xx.xx.", "x..x..x.x..x..x.", "xx.x.xx.xx.x.xx." },
                                     Short, 0.0f, 0.35f, false, 0.18f, 0 },
+            { "Dancehall",          { "x..x..x...x.x...", "x..x..x.x..x..x.", "..x..x....x..x..", "x..x...x..x..x..", "x.x..x..x.x..x.." },
+                                    Short, 0.05f, 0.30f, false, 0.0f, 0 },
+            { "Afrobeat",           { "x..x..x...x..x..", "x.x..x.x..x.x...", "..x.x..x.x..x.x.", "x...x.x..x.x..x.", "x.x...x.x.x...x." },
+                                    Legato, 0.0f, 0.20f, false, 0.0f, 1 },
         };
         return s;
     }

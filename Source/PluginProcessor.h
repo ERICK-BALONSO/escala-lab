@@ -92,6 +92,7 @@ private:
     std::atomic<int> selected { 0 };
     juce::int64 nextSeed = juce::Time::currentTimeMillis();
 
+    std::atomic<int> soundPreset { 0 };
     juce::Synthesiser synth;
     std::atomic<bool> previewing { false };
     bool wasPlaying = false;

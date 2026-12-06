@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "Theme.h"
+#include "Sounds.h"
 
 namespace
 {
@@ -210,6 +211,13 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     songButton.onClick = [this] { showSongPanel (! songPanel.isVisible()); };
     songPanel.onClose = [this] { showSongPanel (false); };
     addAndMakeVisible (songButton);
+
+    // ---- Sonido para escuchar ----
+    soundBox.addItemList (Sounds::names(), 1);
+    soundBox.setTooltip ("Sonido para escuchar la melodia (el MIDI que exportas no cambia)");
+    soundAtt = std::make_unique<ComboAttach> (proc.params, "sound", soundBox);
+    soundBox.onChange = [this] { previewNote (60 + proc.getRoot()); };
+    addAndMakeVisible (soundBox);
     addChildComponent (songPanel);
 
     // Que ningún botón se quede con el teclado: así Enter siempre llega al plugin.
@@ -278,9 +286,9 @@ void EscalaLabEditor::resized()
 {
     const int w = getWidth();
 
-    bpmLabel.setBounds (w - 650, 10, 36, 24);
-    bpmSlider.setBounds (w - 612, 10, 200, 24);
-    followHostToggle.setBounds (w - 400, 10, 120, 24);
+    bpmLabel.setBounds (w - 594, 10, 34, 24);
+    bpmSlider.setBounds (w - 560, 10, 155, 24);
+    followHostToggle.setBounds (w - 398, 10, 118, 24);
     volumeLabel.setBounds (w - 260, 10, 60, 24);
     volumeSlider.setBounds (w - 200, 10, 180, 24);
 
@@ -327,7 +335,8 @@ void EscalaLabEditor::resized()
     saveButton.setBounds (w - 142, getHeight() - bottom + 6, 132, 36);
     tipLabel.setBounds (10, getHeight() - 20, w - 20, 18);
 
-    songButton.setBounds (160, 9, 170, 30);
+    songButton.setBounds (156, 9, 158, 30);
+    soundBox.setBounds (322, 10, 178, 28);
     songPanel.setBounds (6, 252, w - 12, getHeight() - 252 - 58);
 }
 

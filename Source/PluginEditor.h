@@ -97,6 +97,8 @@ private:
 
     std::unique_ptr<juce::FileChooser> chooser;
     juce::TextButton songButton { "Analizar cancion" };
+    juce::ComboBox soundBox;
+    std::unique_ptr<ComboAttach> soundAtt;
     SongPanel songPanel { proc };
     int lastPatternVersion = -1;
     std::array<bool, 12> lastMask1 {}, lastMask2 {};

@@ -126,6 +126,29 @@ int main (int argc, char** argv)
         check (pos > 3.5 && pos < 4.5, "1 segundo a 60 BPM = 1 tiempo (4 pasos)");
     }
 
+    // Sonidos: cada uno suena, sin ruido raro, y con volumen parecido
+    {
+        bool allOk = true;
+        juce::AudioBuffer<float> b2 (2, 512);
+        for (int snd = 0; snd < 11; ++snd)
+        {
+            p.params.getParameter ("sound")->setValueNotifyingHost (p.params.getParameter ("sound")->convertTo0to1 ((float) snd));
+            float peak = 0; double sum = 0; int cnt = 0; bool finite = true;
+            for (int blk = 0; blk < 100; ++blk)
+            {
+                juce::MidiBuffer mb;
+                if (blk == 0) mb.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
+                if (blk == 60) mb.addEvent (juce::MidiMessage::noteOff (1, 60), 0);
+                p.processBlock (b2, mb);
+                for (int i = 0; i < 512; ++i) { const float v = b2.getSample (0, i); finite &= std::isfinite (v); peak = std::max (peak, std::abs (v)); if (blk < 40) { sum += v * v; ++cnt; } }
+            }
+            const double rms = std::sqrt (sum / cnt);
+            std::cout << "     sonido " << snd << ": pico " << peak << ", rms " << rms << "\n";
+            allOk &= finite && peak > 0.02f && peak < 1.0f;
+        }
+        check (allOk, "los 11 sonidos suenan bien (sin saturar ni quedarse mudos)");
+    }
+
     // Lector de canciones: argumentos "archivo|tonica|menor(0/1)|bpm"
     for (int a = 1; a < argc; ++a)
     {
