@@ -7,13 +7,14 @@ on:
 jobs:
   build:
     strategy:
+      fail-fast: false   # si Mac falla, Windows sigue
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - name: Configurar
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
       - name: Compilar
         run: cmake --build build --config Release --target EscalaLab_VST3 EscalaLab_Standalone
       - name: Subir resultado
