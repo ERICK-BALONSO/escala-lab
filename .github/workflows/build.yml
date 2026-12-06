@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     strategy:
@@ -38,3 +41,10 @@ jobs:
           path: |
             build/EscalaLab_artefacts/Release/VST3
             build/EscalaLab_artefacts/Release/Standalone
+      - name: Publicar version (solo con etiqueta v*)
+        if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/installer/*.exe
+          name: MonoBoy-Lab ${{ github.ref_name }}
+          body: "Instalador de MonoBoy-Lab para Windows 64 bits. Descarga el .exe, ejecutalo y abre FL Studio."
