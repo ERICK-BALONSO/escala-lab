@@ -1,6 +1,6 @@
 ; Instalador de MonoBoy-Lab (Inno Setup 6)
 #ifndef MyAppVersion
-  #define MyAppVersion "0.8.0"
+  #define MyAppVersion "0.8.1"
 #endif
 
 [Setup]

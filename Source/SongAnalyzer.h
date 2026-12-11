@@ -55,17 +55,24 @@ public:
 class SongAnalyzerJob : public juce::Thread
 {
 public:
+    // Analiza (tonalidad, BPM, ritmo). Las pistas se separan solo si lo pides (startStems).
     SongAnalyzerJob (juce::File f, std::function<void (SongAnalysis)> done, std::function<void (SongAnalysis)> stemsDone)
         : juce::Thread ("MonoBoy analisis"), file (std::move (f)), onDone (std::move (done)), onStems (std::move (stemsDone)) {}
     ~SongAnalyzerJob() override { stopThread (30000); }
 
+    // Para separar pistas de una canción ya analizada
+    void setStemsOnly (const SongAnalysis& base) { stemsOnly = true; result = base; }
+
     void run() override
     {
         auto stop = [this] { return threadShouldExit(); };
-        auto result = SongAnalyzer::analyze (file, progress, stop, false);
-        if (threadShouldExit()) return;
-        post (onDone, result);
-        if (! result.ok) return;
+        if (! stemsOnly)
+        {
+            result = SongAnalyzer::analyze (file, progress, stop, false);
+            if (threadShouldExit()) return;
+            post (onDone, result);
+            return;
+        }
         separating = true;
         SongAnalyzer::separateStems (file, result, stemProgress, stop);
         separating = false;
@@ -84,4 +91,6 @@ private:
     }
     juce::File file;
     std::function<void (SongAnalysis)> onDone, onStems;
+    bool stemsOnly = false;
+    SongAnalysis result;
 };

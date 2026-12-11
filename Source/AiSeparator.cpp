@@ -61,8 +61,12 @@ namespace
             }
             OrtSessionOptions* opts = nullptr;
             if (! check (api->CreateSessionOptions (&opts))) return false;
-            const int threads = juce::jmax (1, juce::SystemStats::getNumCpus() - 1); // deja un núcleo para FL
+            // Usa solo la mitad de la compu y sin "girar en vacío", para que FL siga sonando bien.
+            const int threads = juce::jlimit (1, 4, juce::SystemStats::getNumPhysicalCpus() / 2);
             api->SetIntraOpNumThreads (opts, threads);
+            api->SetInterOpNumThreads (opts, 1);
+            api->AddSessionConfigEntry (opts, "session.intra_op.allow_spinning", "0");
+            api->AddSessionConfigEntry (opts, "session.inter_op.allow_spinning", "0");
             api->SetSessionGraphOptimizationLevel (opts, ORT_ENABLE_ALL);
             const auto path = dir.getChildFile (modelName).getFullPathName();
            #if JUCE_WINDOWS
@@ -271,6 +275,7 @@ AiSeparator::Result AiSeparator::separate (const juce::AudioBuffer<float>& audio
     const int numChunks = (n <= segLen) ? 1 : 1 + (n - segLen + stride - 1) / stride;
     for (int c = 0; c < numChunks; ++c)
     {
+        if (c > 0) juce::Thread::sleep (40); // respiro para el audio de FL
         if (shouldStop && shouldStop()) { res.error = "Cancelado"; return res; }
         if (progress) progress ((float) c / (float) numChunks);
         const int off = c * stride;

@@ -66,7 +66,9 @@ SongPanel::SongPanel (EscalaLabProcessor& p) : proc (p)
     };
     folderButton.onClick = [this] { if (proc.lastAnalysis.drums.existsAsFile()) proc.lastAnalysis.drums.revealToUser(); };
     cancelButton.onClick = [this] { job.reset(); analysisDone = false; updateVisibility(); repaint(); };
-    stopStemsButton.onClick = [this] { job.reset(); analysisDone = false; stopTimer(); updateVisibility(); repaint(); };
+    stopStemsButton.onClick = [this] { job.reset(); stemsMode = false; stopTimer(); updateVisibility(); repaint(); };
+    separateButton.setColour (juce::TextButton::buttonColourId, Theme::neon);
+    separateButton.onClick = [this] { startStems(); };
     voiceMidiButton.setColour (juce::TextButton::buttonColourId, Theme::neon);
     voiceMidiButton.setTooltip ("Saca la melodia que canta la voz y la pone en el piano roll para que la corrijas");
     voiceMidiButton.onClick = [this]
@@ -82,7 +84,7 @@ SongPanel::SongPanel (EscalaLabProcessor& p) : proc (p)
 
     for (auto* c : std::initializer_list<juce::Component*> { &useAllButton, &useKeyButton, &useBpmButton, &useRhythmButton, &anotherButton, &swapButton,
                                                              &folderButton, &cancelButton, &closeButton, &drumsChip, &bassChip, &melodicChip, &appliedLabel,
-                                                             &vocalsChip, &instChip, &stopStemsButton, &voiceMidiButton })
+                                                             &vocalsChip, &instChip, &stopStemsButton, &voiceMidiButton, &separateButton })
         addChildComponent (c);
 
     closeButton.setVisible (true);
@@ -108,6 +110,8 @@ void SongPanel::updateVisibility()
     vocalsChip.setVisible (hasResult && (an0.aiStems || ! an0.stemsReady));
     instChip.setVisible (hasResult && (an0.aiStems || ! an0.stemsReady));
     stopStemsButton.setVisible (hasResult && isSeparating());
+    separateButton.setVisible (hasResult && ! isSeparating() && ! an0.stemsReady);
+    separateButton.setButtonText (AiSeparator::isAvailable() ? "Separar pistas con IA" : "Separar pistas");
     voiceMidiButton.setVisible (hasResult && an0.stemsReady);
     voiceMidiButton.setButtonText (an0.aiStems ? "Melodia de la voz al piano roll" : "Melodia (sin IA) al piano roll");
     folderButton.setVisible (hasResult && an0.stemsReady);
@@ -144,7 +148,8 @@ void SongPanel::startAnalysis (const juce::File& f)
 {
     if (isBusy()) return;
     job.reset(); // si estaba separando otra, la detenemos
-    analysisDone = false;
+    stemsMode = false;
+    songFile = f;
     analyzingName = f.getFileName();
     shownProgress = 0.0f;
     shownStemProgress = 0.0f;
@@ -161,8 +166,8 @@ void SongPanel::startAnalysis (const juce::File& f)
 void SongPanel::finished (SongAnalysis r)
 {
     proc.lastAnalysis = std::move (r);
-    analysisDone = true;
-    if (! proc.lastAnalysis.ok) { job.reset(); stopTimer(); analysisDone = false; }
+    job.reset();
+    stopTimer();
     updateVisibility();
     repaint();
 }
@@ -174,8 +179,22 @@ void SongPanel::stemsFinished (SongAnalysis r)
     an.vocals = r.vocals; an.instrumental = r.instrumental;
     an.aiStems = r.aiStems; an.stemsReady = r.stemsReady; an.stemsError = r.stemsError;
     job.reset();
-    analysisDone = false;
+    stemsMode = false;
     stopTimer();
+    updateVisibility();
+    repaint();
+}
+
+void SongPanel::startStems()
+{
+    if (job != nullptr || ! proc.lastAnalysis.ok || ! songFile.existsAsFile()) return;
+    shownStemProgress = 0.0f;
+    job = std::make_unique<SongAnalyzerJob> (songFile, nullptr,
+        [safe = juce::Component::SafePointer<SongPanel> (this)] (SongAnalysis r) { if (safe != nullptr) safe->stemsFinished (std::move (r)); });
+    job->setStemsOnly (proc.lastAnalysis);
+    stemsMode = true;
+    job->startThread (juce::Thread::Priority::low);
+    startTimerHz (10);
     updateVisibility();
     repaint();
 }
@@ -367,7 +386,14 @@ void SongPanel::paint (juce::Graphics& g)
         g.fillRoundedRectangle (fill.reduced (1.5f), 6.0f);
         g.setColour (Theme::textDim);
         g.setFont (juce::FontOptions (11.0f));
-        if (ai) g.drawText ("La IA tarda unos 2 a 4 minutos por cancion. Mientras, ya puedes usar la escala y el BPM.", rx, sy + 42, 460, 16, juce::Justification::centredLeft);
+        if (ai) g.drawText ("La IA tarda unos 3 a 6 minutos (usa poca fuerza para que FL siga sonando bien).", rx, sy + 42, 460, 16, juce::Justification::centredLeft);
+    }
+    else if (! a.stemsReady)
+    {
+        g.setColour (Theme::textDim);
+        g.drawText (AiSeparator::isAvailable() ? "Separa voz, instrumental, bateria, bajo y melodia. Tarda unos minutos."
+                                               : "Separa bateria, bajo y melodia (version basica).",
+                    rx, 356, 460, 16, juce::Justification::centredLeft);
     }
     else if (a.stemsReady)
     {
@@ -401,6 +427,7 @@ void SongPanel::resized()
     bassChip.setBounds (rx + cw + 6, y2, cw, 56);
     melodicChip.setBounds (rx + (cw + 6) * 2, y2, cw, 56);
     stopStemsButton.setBounds (getWidth() - 120, 334, 96, 30);
+    separateButton.setBounds (rx, 310, juce::jmin (rw, 260), 40);
 
     voiceMidiButton.setBounds (rx, 360, juce::jmin (rw, 300), 40);
     folderButton.setBounds (rx, 410, 130, 32);
