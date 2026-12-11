@@ -112,6 +112,8 @@ private:
     std::unique_ptr<SliderAttach> bpmAtt;
     juce::ToggleButton followHostToggle { "Seguir FL" };
     std::unique_ptr<ButtonAttach> followHostAtt;
+    juce::ToggleButton playWithHostToggle { "Sonar con FL" };
+    std::unique_ptr<ButtonAttach> playWithHostAtt;
     juce::ComboBox barsBox;
     juce::Slider octaveSlider, densitySlider, jumpsSlider, volumeSlider;
     std::unique_ptr<ComboAttach> barsAtt;

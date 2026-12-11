@@ -207,6 +207,10 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     followHostToggle.setColour (juce::ToggleButton::tickColourId, Theme::playhead);
     followHostToggle.setTooltip ("Encendido: usa el tempo de tu proyecto de FL. Apagado: usa el BPM de aqui.");
     for (auto* c : std::initializer_list<juce::Component*> { &bpmLabel, &bpmSlider, &followHostToggle, &descLabel }) addAndMakeVisible (c);
+    playWithHostAtt = std::make_unique<ButtonAttach> (proc.params, "playWithHost", playWithHostToggle);
+    playWithHostToggle.setColour (juce::ToggleButton::textColourId, Theme::text);
+    playWithHostToggle.setTooltip ("Encendido: la melodia suena (y manda MIDI) cuando le das Play en FL. Apagado: solo suena con Enter.");
+    addAndMakeVisible (playWithHostToggle);
     clearButton.onClick = [this] { proc.clearPattern(); };
     saveButton.onClick = [this] { saveMidi(); };
     for (auto* b : { &playButton, &clearButton, &saveButton }) addAndMakeVisible (b);
@@ -481,11 +485,12 @@ void EscalaLabEditor::resized()
 
     // ---- Abajo ----
     const int by = h - bottom + 8;
-    const int dragW = w - 24 - 150 - 130 - 130 - 160 - 24;
+    const int dragW = w - 24 - 150 - 130 - 130 - 160 - 24 - 136;
     dragZone.setBounds (10, by, dragW, 38);
     melodyDrag.setBounds (16 + dragW, by, 126, 38);
     chordsDrag.setBounds (16 + dragW + 130, by, 126, 38);
-    midiHelpButton.setBounds (16 + dragW + 260, by, 156, 38);
+    playWithHostToggle.setBounds (16 + dragW + 262, by + 7, 130, 24);
+    midiHelpButton.setBounds (16 + dragW + 396, by, 156, 38);
     saveButton.setBounds (w - 146, by, 136, 38);
     tipLabel.setBounds (10, h - 20, w - 20, 18);
 
@@ -523,8 +528,8 @@ void EscalaLabEditor::askPresetName()
 void EscalaLabEditor::showMidiHelp()
 {
     juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Mandar las notas directo a otro instrumento",
-        "MonoBoy-Lab manda sus notas por MIDI mientras FL esta en Play\n"
-        "(melodia por el canal 1 y acordes por el canal 2).\n\n"
+        "Enciende 'Sonar con FL' (abajo): asi MonoBoy-Lab manda sus notas por MIDI\n"
+        "cuando FL esta en Play (melodia por el canal 1 y acordes por el canal 2).\n\n"
         "1. En FL, abre MonoBoy-Lab, clic en el engrane (arriba a la izquierda)\n"
         "    y en 'MIDI' pon 'Output port' = 1.\n"
         "2. Abre el instrumento que quieres que suene (por ejemplo un piano),\n"

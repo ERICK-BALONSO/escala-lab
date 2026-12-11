@@ -25,6 +25,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout EscalaLabProcessor::createLa
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { "style", 1 }, "Estilo", Styles::names(), Styles::sorpresa));
     l.add (std::make_unique<AudioParameterInt> (ParameterID { "bpm", 1 }, "BPM", 40, 220, 120));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "followHost", 1 }, "Seguir tempo de FL", true));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "playWithHost", 1 }, "Sonar con el Play de FL", false));
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { "sound", 1 }, "Sonido", Sounds::names(), 0));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "swing", 1 }, "Swing", 0.0f, 1.0f, 0.0f));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "humanize", 1 }, "Humanizar", 0.0f, 1.0f, 0.0f));
@@ -340,8 +341,10 @@ void EscalaLabProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     if (getSampleRate() <= 0.0 || numSamples <= 0)
         return;
 
-    // Con FL en Play se usa el tempo de FL; en la vista previa, el BPM elegido.
-    const double bpmNow = hostPlaying ? hostBpm.load() : getEffectiveBpm();
+    // Solo toca junto con FL si "Sonar con FL" está encendido; si no, solo con Enter / Play del plugin.
+    const bool withHost = params.getRawParameterValue ("playWithHost")->load() > 0.5f;
+    const bool hostDrives = hostPlaying && withHost;
+    const double bpmNow = hostDrives ? hostBpm.load() : getEffectiveBpm();
     const double samplesPerStep = getSampleRate() * 60.0 / juce::jmax (20.0, bpmNow) / 4.0;
     const double stepsThisBlock = numSamples / samplesPerStep;
 
@@ -357,7 +360,7 @@ void EscalaLabProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         }
     }
 
-    const bool playing = hostPlaying || previewing.load();
+    const bool playing = hostDrives || previewing.load();
     if (! playing && wasPlaying)
     {
         allNotesOff (generated, 0);
@@ -367,7 +370,7 @@ void EscalaLabProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     if (playing && gotPattern)
     {
         double from;
-        if (hostPlaying) from = ppq * 4.0;
+        if (hostDrives) from = ppq * 4.0;
         else
         {
             if (resetPreview.exchange (false)) previewPosSteps = 0.0;
@@ -383,7 +386,9 @@ void EscalaLabProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     keyboardState.processNextMidiBuffer (midi, 0, numSamples, true);
     generated.addEvents (midi, 0, numSamples, 0);
     synth.renderNextBlock (buffer, generated, 0, numSamples);
-    buffer.applyGain (params.getRawParameterValue ("volume")->load());
+    const float vol = params.getRawParameterValue ("volume")->load();
+    if (vol <= 0.001f) buffer.clear();   // volumen en cero = silencio total
+    else buffer.applyGain (vol);
 
     midi.swapWith (generated);
 }

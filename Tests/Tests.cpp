@@ -225,6 +225,45 @@ int main (int argc, char** argv)
     }
 
 
+
+    // Play de FL: si "Sonar con FL" está apagado, el plugin no suena ni manda notas
+    {
+        struct FakeHost : juce::AudioPlayHead
+        {
+            double ppq = 0;
+            juce::Optional<PositionInfo> getPosition() const override
+            {
+                PositionInfo i; i.setIsPlaying (true); i.setBpm (100.0); i.setPpqPosition (ppq); return i;
+            }
+        } host;
+        p.setPreviewing (false);
+        p.params.getParameter ("sound")->setValueNotifyingHost (0.0f);
+        p.setPlayHead (&host);
+        auto countNotes = [&]
+        {
+            int notes = 0; float peak = 0;
+            juce::AudioBuffer<float> b (2, 512);
+            for (int blk = 0; blk < 400; ++blk)
+            {
+                juce::MidiBuffer mb;
+                p.processBlock (b, mb);
+                host.ppq += 512.0 / 44100.0 * 100.0 / 60.0;
+                for (const auto m : mb) notes += m.getMessage().isNoteOn();
+                if (blk >= 200) peak = std::max (peak, b.getMagnitude (0, 512));
+            }
+            return std::make_pair (notes, peak);
+        };
+        p.params.getParameter ("playWithHost")->setValueNotifyingHost (0.0f);
+        auto off = countNotes();
+        p.params.getParameter ("playWithHost")->setValueNotifyingHost (1.0f);
+        auto on = countNotes();
+        std::cout << "     Play de FL: apagado " << off.first << " notas, encendido " << on.first << " notas\n";
+        check (off.first == 0 && off.second < 1e-6f, "con 'Sonar con FL' apagado, el Play de FL no hace sonar el plugin");
+        check (on.first > 0, "con 'Sonar con FL' encendido, suena con el Play de FL");
+        p.params.getParameter ("playWithHost")->setValueNotifyingHost (0.0f);
+        p.setPlayHead (nullptr);
+    }
+
     // Voz a MIDI: un "tarareo" sintético (con vibrato, un poco desafinado y con ruido)
     {
         const double sr = 48000.0, bpm = 100.0, stepSec = 60.0 / bpm / 4.0;
