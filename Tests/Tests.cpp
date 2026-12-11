@@ -1,4 +1,5 @@
 // Pruebas rápidas: genera melodías, revisa que estén en la escala, reproduce y exporta MIDI.
+#include "../Source/PianoRoll.h"
 #include "../Source/MelodyDetector.h"
 #include "../Source/AiSeparator.h"
 #include "../Source/PluginProcessor.h"
@@ -262,6 +263,45 @@ int main (int argc, char** argv)
         check (on.first > 0, "con 'Sonar con FL' encendido, suena con el Play de FL");
         p.params.getParameter ("playWithHost")->setValueNotifyingHost (0.0f);
         p.setPlayHead (nullptr);
+    }
+
+
+    // Rendimiento: dibujar el piano roll mientras suena debe ser ligero
+    {
+        PianoRoll roll (p);
+        roll.setSize (1180, roll.getTotalHeight());
+        roll.refreshFromProcessor();
+        juce::Image img (juce::Image::RGB, 1180, 440, true);
+        { juce::Graphics g (img); roll.paintEntireComponent (g, false); } // primera vez (crea el fondo)
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        for (int i = 0; i < 60; ++i) { roll.setPlayhead (i * 0.5); juce::Graphics g (img); roll.paintEntireComponent (g, false); }
+        const double ms = (juce::Time::getMillisecondCounterHiRes() - t0) / 60.0;
+        std::cout << "     piano roll: " << ms << " ms por cuadro\n";
+        check (ms < 8.0, "el piano roll se dibuja rapido (menos de 8 ms por cuadro)");
+    }
+
+
+    // Rendimiento del sonido: cuánto de la compu usa al sonar (por sonido)
+    {
+        p.params.getParameter ("chords")->setValueNotifyingHost (1.0f);
+        p.generateVariations();
+        double worst = 0;
+        for (int snd = 0; snd < 11; ++snd)
+        {
+            p.params.getParameter ("sound")->setValueNotifyingHost (p.params.getParameter ("sound")->convertTo0to1 ((float) snd));
+            p.setPreviewing (true);
+            juce::AudioBuffer<float> b (2, 512);
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            const int blocks = 860; // 10 s de audio
+            for (int i = 0; i < blocks; ++i) { juce::MidiBuffer mb; p.processBlock (b, mb); }
+            const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+            const double pct = ms / 10000.0 * 100.0;
+            worst = std::max (worst, pct);
+            std::cout << "     sonido " << snd << ": " << pct << " % de un nucleo\n";
+            p.setPreviewing (false);
+        }
+        check (worst < 5.0, "el sonido usa poca compu (menos de 5 % de un nucleo)");
+        p.params.getParameter ("chords")->setValueNotifyingHost (0.0f);
     }
 
     // Voz a MIDI: un "tarareo" sintético (con vibrato, un poco desafinado y con ruido)

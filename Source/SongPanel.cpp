@@ -158,7 +158,7 @@ void SongPanel::startAnalysis (const juce::File& f)
         [safe = juce::Component::SafePointer<SongPanel> (this)] (SongAnalysis r) { if (safe != nullptr) safe->finished (std::move (r)); },
         [safe = juce::Component::SafePointer<SongPanel> (this)] (SongAnalysis r) { if (safe != nullptr) safe->stemsFinished (std::move (r)); });
     job->startThread (juce::Thread::Priority::low);
-    startTimerHz (20);
+    startTimerHz (12);
     updateVisibility();
     repaint();
 }
@@ -392,8 +392,8 @@ void SongPanel::paint (juce::Graphics& g)
     {
         g.setColour (Theme::textDim);
         g.drawText (AiSeparator::isAvailable() ? "Separa voz, instrumental, bateria, bajo y melodia. Tarda unos minutos."
-                                               : "Separa bateria, bajo y melodia (version basica).",
-                    rx, 356, 460, 16, juce::Justification::centredLeft);
+                                               : "Separa bateria, bajo y melodia (basica). Para sacar la voz, instala el paquete opcional MonoBoy-Lab IA.",
+                    rx, 356, getWidth() - rx - 24, 16, juce::Justification::centredLeft);
     }
     else if (a.stemsReady)
     {

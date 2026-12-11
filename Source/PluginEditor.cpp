@@ -198,10 +198,23 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
 
     styleLabel (bpmLabel, "BPM");
     styleLabel (descLabel, "", 12.0f, Theme::accentBoth);
-    bpmSlider.setSliderStyle (juce::Slider::LinearHorizontal);
-    bpmSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 44, 22);
-    bpmSlider.setColour (juce::Slider::thumbColourId, Theme::playhead);
+    // BPM: lo escribes (clic en el número) o usas - / +
+    bpmSlider.setSliderStyle (juce::Slider::IncDecButtons);
+    bpmSlider.setIncDecButtonsMode (juce::Slider::incDecButtonsDraggable_Vertical);
+    bpmSlider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 54, 26);
+    bpmSlider.setTextBoxIsEditable (true);
+    bpmSlider.setColour (juce::Slider::textBoxTextColourId, Theme::text);
+    bpmSlider.setColour (juce::Slider::textBoxOutlineColourId, Theme::neon.withAlpha (0.6f));
+    bpmSlider.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colour (0xff0c110e));
+    bpmSlider.setTooltip ("Haz clic en el numero y escribe el BPM (luego Enter), o usa - / +");
     bpmAtt = std::make_unique<SliderAttach> (proc.params, "bpm", bpmSlider);
+    bpmSlider.setRange (40.0, 220.0, 1.0);
+    bpmSlider.onValueChange = [this]
+    {
+        // si cambias el BPM a mano, dejamos de seguir el de FL
+        if (proc.params.getRawParameterValue ("followHost")->load() > 0.5f && ! settingBpmFromCode)
+            proc.setParamValue ("followHost", 0.0f);
+    };
     followHostAtt = std::make_unique<ButtonAttach> (proc.params, "followHost", followHostToggle);
     followHostToggle.setColour (juce::ToggleButton::textColourId, Theme::text);
     followHostToggle.setColour (juce::ToggleButton::tickColourId, Theme::playhead);
@@ -419,11 +432,11 @@ void EscalaLabEditor::resized()
     voiceButton.setBounds (340, 9, 100, 30);
     presetBox.setBounds (446, 10, 180, 28);
     savePresetButton.setBounds (628, 8, 36, 32);
-    soundBox.setBounds (670, 10, 160, 28);
-    bpmLabel.setBounds (834, 10, 34, 24);
-    bpmSlider.setBounds (866, 10, w - 866 - 240, 24);
-    followHostToggle.setBounds (w - 236, 10, 104, 24);
-    volumeSlider.setBounds (w - 128, 10, 112, 24);
+    soundBox.setBounds (670, 10, juce::jmax (120, w - 386 - 670), 28);
+    bpmLabel.setBounds (w - 378, 10, 34, 26);
+    bpmSlider.setBounds (w - 344, 9, 120, 30);
+    followHostToggle.setBounds (w - 220, 10, 100, 26);
+    volumeSlider.setBounds (w - 114, 10, 102, 24);
     volumeSlider.setTooltip ("Volumen");
     volumeLabel.setVisible (false);
 
@@ -648,11 +661,34 @@ void EscalaLabEditor::timerCallback()
         const juce::String playText = proc.isPreviewing() ? "Pausa (Enter)" : "Play (Enter)";
         if (playButton.getButtonText() != playText) playButton.setButtonText (playText);
         const bool follow = proc.params.getRawParameterValue ("followHost")->load() > 0.5f;
-        bpmSlider.setEnabled (! follow);
-        bpmSlider.setAlpha (follow ? 0.45f : 1.0f);
+        bpmSlider.setAlpha (follow ? 0.55f : 1.0f);
     }
     if (playButton.getToggleState() != proc.isPreviewing())
         playButton.setToggleState (proc.isPreviewing(), juce::dontSendNotification);
+
+    // Enter también funciona dentro de FL (FL a veces se queda con la tecla):
+    // si el mouse está sobre el plugin o el plugin tiene el foco, revisamos la tecla directamente.
+    const bool enterDown = juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::returnKey);
+    const bool typing = isTypingInTextBox();
+    if (enterDown && ! enterWasDown && isShowing() && (isMouseOver (true) || hasKeyboardFocus (true))
+        && ! typing && ! wasTyping)
+        togglePlayFromKey();
+    enterWasDown = enterDown;
+    wasTyping = typing;
+}
+
+bool EscalaLabEditor::isTypingInTextBox() const
+{
+    auto* f = juce::Component::getCurrentlyFocusedComponent();
+    return f != nullptr && dynamic_cast<juce::TextEditor*> (f) != nullptr;
+}
+
+void EscalaLabEditor::togglePlayFromKey()
+{
+    const auto now = juce::Time::getMillisecondCounter();
+    if (now - lastKeyToggle < 250) return; // que no cuente doble (tecla + revisión)
+    lastKeyToggle = now;
+    proc.togglePreview();
 }
 
 // Enter = reproducir / pausar (cuando el plugin tiene el foco)
@@ -665,7 +701,7 @@ bool EscalaLabEditor::keyPressed (const juce::KeyPress& key)
     }
     if (key.getKeyCode() == juce::KeyPress::returnKey)
     {
-        proc.togglePreview();
+        if (! isTypingInTextBox() && ! wasTyping) togglePlayFromKey();
         return true;
     }
     if (key.getKeyCode() >= '1' && key.getKeyCode() <= '8')

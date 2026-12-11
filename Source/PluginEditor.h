@@ -78,6 +78,10 @@ private:
     void updateVariationButtons();
     void saveMidi();
     void previewNote (int pitch);
+    void togglePlayFromKey();
+    bool isTypingInTextBox() const;
+    bool enterWasDown = false, wasTyping = false, settingBpmFromCode = false;
+    juce::uint32 lastKeyToggle = 0;
 
     EscalaLabProcessor& proc;
     Theme::GlassLookAndFeel glassLnf;

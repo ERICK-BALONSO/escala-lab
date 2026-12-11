@@ -118,6 +118,7 @@ void EscalaLabProcessor::generateVariations()
     ratings.fill (0);
     selected = 0;
     resetPreview = true;
+    if (! previewing.load()) playheadSteps = -1.0;
     refreshPlayback();
     ++patternVersion;
 }
@@ -364,7 +365,8 @@ void EscalaLabProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     if (! playing && wasPlaying)
     {
         allNotesOff (generated, 0);
-        playheadSteps = -1.0;
+        // en pausa la línea se queda donde iba (al darle Enter otra vez sigue desde ahí)
+        playheadSteps = (gotPattern && previewPosSteps > 0.0) ? std::fmod (previewPosSteps, (double) juce::jmax (1, p.lengthSteps)) : -1.0;
     }
 
     if (playing && gotPattern)

@@ -35,6 +35,11 @@ private:
     Pattern pattern;
     double playhead = -1.0;
 
+    // Fondo (filas, teclado y rejilla) guardado como imagen: solo se redibuja si algo cambia.
+    void renderBackground (juce::Graphics& g);
+    juce::Image bgCache;
+    juce::String bgKey;
+
     int dragIndex = -1;
     bool resizing = false;
     double dragStartStep = 0.0;

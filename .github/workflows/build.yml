@@ -53,12 +53,19 @@ jobs:
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
           if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
           & $iscc installer\MonoBoy-Lab.iss
+          & $iscc installer\MonoBoy-Lab-IA.iss
       - name: Subir instalador
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
           name: MonoBoy-Lab-Instalador-Windows
-          path: build/installer/*.exe
+          path: build/installer/MonoBoy-Lab-Instalador-*.exe
+      - name: Subir paquete de IA (opcional)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MonoBoy-Lab-IA-Opcional
+          path: build/installer/MonoBoy-Lab-IA-Opcional-*.exe
       - name: Subir resultado
         uses: actions/upload-artifact@v4
         with:

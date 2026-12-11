@@ -162,7 +162,7 @@ VoicePanel::VoicePanel (EscalaLabProcessor& p) : proc (p)
         if (onPasted) onPasted();
     };
     closeButton.onClick = [this] { if (onClose) onClose(); };
-    cancelButton.onClick = [this] { job.reset(); stopTimer(); startTimerHz (30); status = "Cancelado."; updateButtons(); repaint(); };
+    cancelButton.onClick = [this] { job.reset(); stopTimer(); startTimerHz (20); status = "Cancelado."; updateButtons(); repaint(); };
     useKeyButton.onClick = [this]
     {
         SongAnalysis a;
@@ -226,7 +226,7 @@ void VoicePanel::visibilityChanged()
         openMic();
         songToggle.setEnabled (AiSeparator::isAvailable());
         if (! AiSeparator::isAvailable()) songToggle.setToggleState (false, juce::dontSendNotification);
-        startTimerHz (30);
+        startTimerHz (20);
     }
     else
     {
@@ -293,7 +293,7 @@ void VoicePanel::startJob (std::unique_ptr<VoiceJob> j)
     status = {};
     job = std::move (j);
     job->startThread (juce::Thread::Priority::low);
-    startTimerHz (30);
+    startTimerHz (20);
     updateButtons();
     repaint();
 }
@@ -358,7 +358,7 @@ void VoicePanel::timerCallback()
     if (job != nullptr)
     {
         if (job->done.load()) { jobFinished(); return; }
-        repaint();
+        repaint (previewArea());
         return;
     }
     if (mic.isOpen())
@@ -366,12 +366,14 @@ void VoicePanel::timerCallback()
         shownLevel = juce::jmax (mic.getLevel(), shownLevel * 0.85f);
         mic.copyRecent (recentBuf, (int) (mic.getRate() * 0.08));
         liveMidi = MelodyDetector::pitchOf (recentBuf.data(), (int) recentBuf.size(), mic.getRate());
+        // solo redibuja lo que cambia (medidor y nota en vivo), para no cargar a FL
+        repaint (juce::Rectangle<int> (22, 50, getWidth() / 2 - 30, 170));
         if (mic.isRecording())
         {
             liveCurve.push_back (liveMidi);
             if (liveCurve.size() > 2000) liveCurve.erase (liveCurve.begin(), liveCurve.begin() + 500);
+            repaint (previewArea());
         }
-        repaint();
     }
 }
 
@@ -451,7 +453,7 @@ void VoicePanel::paint (juce::Graphics& g)
     if (! AiSeparator::isAvailable())
     {
         g.setFont (juce::FontOptions (11.0f));
-        g.drawText ("(La IA no esta instalada en esta compu.)", (int) fileCard.getX() + 14, 194, 300, 16, juce::Justification::centredLeft);
+        g.drawText ("(Para separar la voz, instala el paquete opcional MonoBoy-Lab IA.)", (int) fileCard.getX() + 14, 194, (int) fileCard.getWidth() - 28, 16, juce::Justification::centredLeft);
     }
 
     // ---- Vista previa ----

@@ -31,7 +31,7 @@ int PianoRoll::noteAt (juce::Point<int> pos) const
     return -1;
 }
 
-void PianoRoll::paint (juce::Graphics& g)
+void PianoRoll::renderBackground (juce::Graphics& g)
 {
     const auto m1 = proc.getScaleMask1();
     const auto m2 = proc.getScaleMask2();
@@ -96,6 +96,31 @@ void PianoRoll::paint (juce::Graphics& g)
         else                  g.setColour (Theme::gridLine);
         g.drawVerticalLine ((int) x, 0.0f, (float) getHeight());
     }
+
+}
+
+void PianoRoll::paint (juce::Graphics& g)
+{
+    const auto m1 = proc.getScaleMask1();
+    const auto m2 = proc.getScaleMask2();
+    const int root = proc.getRoot();
+    const double sw = stepWidth();
+
+    // fondo desde la imagen guardada (mucho más ligero para FL)
+    const float scale = g.getInternalContext().getPhysicalPixelScaleFactor();
+    juce::String key;
+    key << getWidth() << "x" << getHeight() << "@" << scale << "|" << root << "|" << pattern.lengthSteps << "|";
+    for (int i = 0; i < 12; ++i) key << (m1[(size_t) i] ? "1" : "0") << (m2[(size_t) i] ? "1" : "0");
+    if (key != bgKey || ! bgCache.isValid())
+    {
+        bgKey = key;
+        bgCache = juce::Image (juce::Image::RGB, juce::jmax (1, juce::roundToInt (getWidth() * scale)),
+                               juce::jmax (1, juce::roundToInt (getHeight() * scale)), false);
+        juce::Graphics bg (bgCache);
+        bg.addTransform (juce::AffineTransform::scale (scale));
+        renderBackground (bg);
+    }
+    g.drawImageTransformed (bgCache, juce::AffineTransform::scale (1.0f / scale));
 
     // ---- Acordes (verdes, detrás de la melodía) ----
     if (showChords)
