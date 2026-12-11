@@ -146,8 +146,9 @@ VoicePanel::VoicePanel (EscalaLabProcessor& p) : proc (p)
     {
         chooser = std::make_unique<juce::FileChooser> ("Escoge un audio", juce::File::getSpecialLocation (juce::File::userMusicDirectory),
                                                        "*.wav;*.mp3;*.flac;*.aif;*.aiff;*.ogg");
+        juce::Component::SafePointer<VoicePanel> safe (this);
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-            [safe = juce::Component::SafePointer<VoicePanel> (this)] (const juce::FileChooser& fc)
+            [safe] (const juce::FileChooser& fc)
             {
                 if (safe != nullptr && fc.getResult().existsAsFile()) safe->loadFile (fc.getResult(), false);
             });

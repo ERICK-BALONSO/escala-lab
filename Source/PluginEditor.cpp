@@ -310,7 +310,11 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     voiceButton.setTooltip ("Tararea o toca una melodia y la paso al piano roll");
     voiceButton.onClick = [this] { showVoicePanel (! voicePanel.isVisible()); };
     voicePanel.onClose = [this] { showVoicePanel (false); };
-    voicePanel.onPasted = [this] { juce::Timer::callAfterDelay (900, [safe = juce::Component::SafePointer<EscalaLabEditor> (this)] { if (safe) safe->showVoicePanel (false); }); };
+    voicePanel.onPasted = [this]
+    {
+        juce::Component::SafePointer<EscalaLabEditor> safe (this);
+        juce::Timer::callAfterDelay (900, [safe] { if (safe != nullptr) safe->showVoicePanel (false); });
+    };
     addAndMakeVisible (voiceButton);
     addAndMakeVisible (songButton);
 
