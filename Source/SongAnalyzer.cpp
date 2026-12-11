@@ -1,4 +1,5 @@
 #include "SongAnalyzer.h"
+#include "AiSeparator.h"
 #include <juce_dsp/juce_dsp.h>
 #include <algorithm>
 #include <cmath>
@@ -295,8 +296,79 @@ SongAnalysis SongAnalyzer::analyze (const juce::File& file, std::atomic<float>& 
     }
     progress = 0.55f;
 
-    // ---------- 6. Separar (armónico / percusivo + bajo) ----------
     if (separate)
+        separateStems (file, res, progress, shouldStop);
+
+    progress = 1.0f;
+    res.ok = true;
+    return res;
+}
+
+juce::File SongAnalyzer::stemsFolder()
+{
+    return juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("MonoBoy-Lab").getChildFile ("Separadas");
+}
+
+static juce::File writeStem (const juce::AudioBuffer<float>& b, int startSample, int numSamples, double rate,
+                             const juce::String& songName, const juce::String& part)
+{
+    const auto dir = SongAnalyzer::stemsFolder();
+    dir.createDirectory();
+    const auto base = juce::File::createLegalFileName (songName).substring (0, 40);
+    auto f = dir.getChildFile (base + " - " + part + ".wav");
+    f.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::OutputStream> os (f.createOutputStream().release());
+    if (os == nullptr) return {};
+    std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (os.get(), rate, (unsigned int) b.getNumChannels(), 24, {}, 0));
+    if (w == nullptr) return {};
+    os.release();
+    w->writeFromAudioSampleBuffer (b, startSample, numSamples);
+    return f;
+}
+
+bool SongAnalyzer::separateStems (const juce::File& file, SongAnalysis& res, std::atomic<float>& progress,
+                                  std::function<bool()> shouldStop, bool allowAi)
+{
+    progress = 0.0f;
+    juce::AudioFormatManager fm;
+    fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (file));
+    if (reader == nullptr) return false;
+    const double rate = reader->sampleRate;
+    const int numSamples = (int) juce::jmin (reader->lengthInSamples, (juce::int64) (rate * 60.0 * 7.0));
+    const int numCh = (int) juce::jlimit (1u, 2u, reader->numChannels);
+    juce::AudioBuffer<float> audio (numCh, numSamples);
+    reader->read (&audio, 0, numSamples, 0, true, numCh > 1);
+    if (res.songName.isEmpty()) res.songName = file.getFileNameWithoutExtension();
+
+    // ---- Con IA (Demucs): voz, batería, bajo y otros ----
+    if (allowAi && AiSeparator::isAvailable())
+    {
+        auto r = AiSeparator::separate (audio, rate, [&] (float p) { progress = 0.02f + 0.93f * p; }, shouldStop);
+        if (shouldStop()) return false;
+        if (r.ok)
+        {
+            const int n = r.stems[0].getNumSamples();
+            juce::AudioBuffer<float> inst (2, n);
+            inst.clear();
+            for (int s : { (int) AiSeparator::drums, (int) AiSeparator::bass, (int) AiSeparator::other })
+                for (int ch = 0; ch < 2; ++ch) inst.addFrom (ch, 0, r.stems[(size_t) s], ch, 0, n);
+            const double ar = AiSeparator::modelRate;
+            res.vocals = writeStem (r.stems[AiSeparator::vocals], 0, n, ar, res.songName, "Voz");
+            res.instrumental = writeStem (inst, 0, n, ar, res.songName, "Instrumental (sin voz)");
+            res.drums = writeStem (r.stems[AiSeparator::drums], 0, n, ar, res.songName, "Bateria");
+            res.bass = writeStem (r.stems[AiSeparator::bass], 0, n, ar, res.songName, "Bajo");
+            res.melodic = writeStem (r.stems[AiSeparator::other], 0, n, ar, res.songName, "Melodia y acordes");
+            res.aiStems = true;
+            res.stemsReady = true;
+            progress = 1.0f;
+            return true;
+        }
+        res.stemsError = r.error; // si falla, seguimos con la versión básica
+    }
+
+    // ---- Básica (sin IA): armónico / percusivo + bajo ----
     {
         Stft s2 (11); // 2048 puntos
         const int n2 = s2.size, h2 = n2 / 4, b2 = n2 / 2 + 1;
@@ -324,8 +396,8 @@ SongAnalysis SongAnalyzer::analyze (const juce::File& file, std::atomic<float>& 
             {
                 if ((t & 127) == 0)
                 {
-                    if (shouldStop()) return res;
-                    progress = 0.55f + 0.4f * ((float) ch + (float) t / (float) totalFrames) / (float) numCh;
+                    if (shouldStop()) return false;
+                    progress = 0.05f + 0.9f * ((float) ch + (float) t / (float) totalFrames) / (float) numCh;
                 }
                 // analizar el cuadro t (empieza antes del audio para cubrir el inicio)
                 const int start = t * h2 - n2;
@@ -384,30 +456,13 @@ SongAnalysis SongAnalyzer::analyze (const juce::File& file, std::atomic<float>& 
             }
         }
 
-        // guardar los WAV
-        const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                             .getChildFile ("EscalaLab").getChildFile ("Separadas");
-        dir.createDirectory();
-        const auto base = juce::File::createLegalFileName (res.songName).substring (0, 40);
-        auto write = [&] (const juce::AudioBuffer<float>& b, const juce::String& part) -> juce::File
-        {
-            auto f = dir.getChildFile (base + " - " + part + ".wav");
-            f.deleteFile();
-            juce::WavAudioFormat wav;
-            std::unique_ptr<juce::OutputStream> os (f.createOutputStream().release());
-            if (os == nullptr) return {};
-            std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (os.get(), rate, (unsigned int) numCh, 24, {}, 0));
-            if (w == nullptr) return {};
-            os.release();
-            w->writeFromAudioSampleBuffer (b, n2, numSamples);
-            return f;
-        };
-        res.drums = write (outD, "Bateria");
-        res.bass = write (outB, "Bajo");
-        res.melodic = write (outM, "Melodia y acordes");
+    
+        res.drums = writeStem (outD, n2, numSamples, rate, res.songName, "Bateria");
+        res.bass = writeStem (outB, n2, numSamples, rate, res.songName, "Bajo");
+        res.melodic = writeStem (outM, n2, numSamples, rate, res.songName, "Melodia y acordes");
     }
-
+    res.aiStems = false;
+    res.stemsReady = true;
     progress = 1.0f;
-    res.ok = true;
-    return res;
+    return true;
 }

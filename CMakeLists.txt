@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(EscalaLab VERSION 0.7.0)
+project(EscalaLab VERSION 0.8.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -27,6 +27,8 @@ juce_add_plugin(EscalaLab
     NEEDS_MIDI_OUTPUT TRUE
     IS_MIDI_EFFECT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "MonoBoy-Lab usa el microfono para pasar tu tarareo a notas MIDI"
     COPY_PLUGIN_AFTER_BUILD FALSE
     ICON_BIG Assets/icon.png
     VST3_CATEGORIES Instrument Generator
@@ -40,7 +42,12 @@ target_sources(EscalaLab PRIVATE
     Source/PianoRoll.cpp
     Source/MelodyGenerator.cpp
     Source/SongAnalyzer.cpp
-    Source/SongPanel.cpp)
+    Source/SongPanel.cpp
+    Source/AiSeparator.cpp
+    Source/MelodyDetector.cpp
+    Source/VoicePanel.cpp)
+
+target_include_directories(EscalaLab PRIVATE ThirdParty/onnxruntime)
 
 target_compile_definitions(EscalaLab PUBLIC
     JUCE_WEB_BROWSER=0
@@ -58,7 +65,9 @@ option(ESCALALAB_TESTS "Compilar pruebas" OFF)
 if(ESCALALAB_TESTS)
     juce_add_console_app(EscalaLabTests PRODUCT_NAME "EscalaLabTests")
     target_sources(EscalaLabTests PRIVATE Tests/Tests.cpp
-        Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/PianoRoll.cpp Source/MelodyGenerator.cpp Source/SongAnalyzer.cpp Source/SongPanel.cpp)
+        Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/PianoRoll.cpp Source/MelodyGenerator.cpp Source/SongAnalyzer.cpp Source/SongPanel.cpp
+        Source/AiSeparator.cpp Source/MelodyDetector.cpp Source/VoicePanel.cpp)
+    target_include_directories(EscalaLabTests PRIVATE ThirdParty/onnxruntime)
     target_compile_definitions(EscalaLabTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1)
     target_link_libraries(EscalaLabTests PRIVATE EscalaLabAssets juce::juce_audio_utils juce::juce_audio_processors juce::juce_dsp juce::juce_recommended_config_flags)
 endif()

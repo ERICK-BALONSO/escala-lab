@@ -20,6 +20,31 @@ jobs:
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
       - name: Compilar
         run: cmake --build build --config Release --target EscalaLab_VST3 EscalaLab_Standalone
+      - name: Preparar la IA (modelo Demucs + ONNX Runtime)
+        if: runner.os == 'Windows'
+        uses: actions/cache@v4
+        id: iacache
+        with:
+          path: build/IA
+          key: ia-${{ hashFiles('tools/export_demucs_onnx.py') }}-ort1.22.0
+      - name: Python para exportar el modelo
+        if: runner.os == 'Windows' && steps.iacache.outputs.cache-hit != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Exportar el modelo de IA
+        if: runner.os == 'Windows' && steps.iacache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/IA | Out-Null
+          python -m pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --quiet demucs onnx onnxscript
+          python tools/export_demucs_onnx.py build/IA/htdemucs.onnx
+          Invoke-WebRequest https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.22.0/microsoft.ml.onnxruntime.1.22.0.nupkg -OutFile ort.zip
+          Expand-Archive ort.zip -DestinationPath ort
+          Copy-Item ort/runtimes/win-x64/native/onnxruntime.dll build/IA/monoboy_ort.dll
+          Copy-Item ort/LICENSE build/IA/LICENSE-onnxruntime.txt
+          Get-ChildItem build/IA
       - name: Crear instalador (.exe)
         if: runner.os == 'Windows'
         shell: pwsh

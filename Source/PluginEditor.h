@@ -4,6 +4,7 @@
 #include "PianoRoll.h"
 #include "Theme.h"
 #include "SongPanel.h"
+#include "VoicePanel.h"
 
 // Pad de 16 pasos donde marcas el ritmo de ejemplo.
 class RhythmPad : public juce::Component
@@ -69,6 +70,7 @@ public:
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void filesDropped (const juce::StringArray& files, int, int) override;
     void showSongPanel (bool show);
+    void showVoicePanel (bool show);
 
 private:
     void timerCallback() override;
@@ -134,6 +136,8 @@ private:
     std::unique_ptr<ComboAttach> soundAtt;
     juce::Image logo;
     SongPanel songPanel { proc };
+    VoicePanel voicePanel { proc };
+    juce::TextButton voiceButton { "Voz a MIDI" };
     int lastPatternVersion = -1;
     std::array<bool, 12> lastMask1 {}, lastMask2 {};
     int lastRoot = -1;

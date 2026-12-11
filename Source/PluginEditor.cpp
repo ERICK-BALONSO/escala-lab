@@ -305,6 +305,13 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     songButton.setTooltip ("Sube una cancion: te digo tonalidad, escala y BPM, y la separo en pistas");
     songButton.onClick = [this] { showSongPanel (! songPanel.isVisible()); };
     songPanel.onClose = [this] { showSongPanel (false); };
+    songPanel.onMelodyFromFile = [this] (juce::File f) { showVoicePanel (true); voicePanel.loadFile (f, true, proc.lastAnalysis.bpm); };
+    voiceButton.setColour (juce::TextButton::buttonColourId, Theme::accentRoot);
+    voiceButton.setTooltip ("Tararea o toca una melodia y la paso al piano roll");
+    voiceButton.onClick = [this] { showVoicePanel (! voicePanel.isVisible()); };
+    voicePanel.onClose = [this] { showVoicePanel (false); };
+    voicePanel.onPasted = [this] { juce::Timer::callAfterDelay (900, [safe = juce::Component::SafePointer<EscalaLabEditor> (this)] { if (safe) safe->showVoicePanel (false); }); };
+    addAndMakeVisible (voiceButton);
     addAndMakeVisible (songButton);
 
     // ---- Sonido para escuchar ----
@@ -314,6 +321,7 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     soundBox.onChange = [this] { previewNote (60 + proc.getRoot()); };
     addAndMakeVisible (soundBox);
     addChildComponent (songPanel);
+    addChildComponent (voicePanel);
 
     // Que ningún botón se quede con el teclado: así Enter siempre llega al plugin.
     std::function<void (juce::Component&)> noFocus = [&] (juce::Component& c)
@@ -399,12 +407,13 @@ void EscalaLabEditor::resized()
     const int w = getWidth(), h = getHeight();
 
     // ---- Encabezado ----
-    songButton.setBounds (204, 9, 140, 30);
-    presetBox.setBounds (350, 10, 210, 28);
-    savePresetButton.setBounds (562, 8, 36, 32);
-    soundBox.setBounds (606, 10, 188, 28);
-    bpmLabel.setBounds (800, 10, 34, 24);
-    bpmSlider.setBounds (832, 10, w - 832 - 240, 24);
+    songButton.setBounds (204, 9, 132, 30);
+    voiceButton.setBounds (340, 9, 100, 30);
+    presetBox.setBounds (446, 10, 180, 28);
+    savePresetButton.setBounds (628, 8, 36, 32);
+    soundBox.setBounds (670, 10, 160, 28);
+    bpmLabel.setBounds (834, 10, 34, 24);
+    bpmSlider.setBounds (866, 10, w - 866 - 240, 24);
     followHostToggle.setBounds (w - 236, 10, 104, 24);
     volumeSlider.setBounds (w - 128, 10, 112, 24);
     volumeSlider.setTooltip ("Volumen");
@@ -477,6 +486,7 @@ void EscalaLabEditor::resized()
     tipLabel.setBounds (10, h - 20, w - 20, 18);
 
     songPanel.setBounds (6, 50, w - 12, h - 56);   // el lector ocupa toda la pantalla
+    voicePanel.setBounds (6, 50, w - 12, h - 56);
     if (splash != nullptr) splash->setBounds (getLocalBounds());
 }
 
@@ -530,8 +540,18 @@ void EscalaLabEditor::updateLikeButtons()
     generateButton.setButtonText (likes > 0 ? "Generar (" + juce::String (likes) + " me gusta)" : "Generar melodias");
 }
 
+void EscalaLabEditor::showVoicePanel (bool show)
+{
+    if (show && songPanel.isVisible()) showSongPanel (false);
+    voicePanel.setVisible (show);
+    voiceButton.setButtonText (show ? "Volver" : "Voz a MIDI");
+    if (show) voicePanel.toFront (false);
+    grabKeyboardFocus();
+}
+
 void EscalaLabEditor::showSongPanel (bool show)
 {
+    if (show && voicePanel.isVisible()) showVoicePanel (false);
     songPanel.setVisible (show);
     songButton.setButtonText (show ? "Volver al piano roll" : "Analizar cancion");
     if (show) songPanel.toFront (false);
@@ -550,6 +570,7 @@ void EscalaLabEditor::filesDropped (const juce::StringArray& files, int, int)
     for (auto& f : files)
         if (juce::File (f).hasFileExtension ("wav;mp3;flac;aif;aiff;ogg"))
         {
+            if (voicePanel.isVisible()) { voicePanel.loadFile (juce::File (f), false); return; }
             showSongPanel (true);
             songPanel.startAnalysis (juce::File (f));
             return;
@@ -628,6 +649,11 @@ void EscalaLabEditor::timerCallback()
 // Enter = reproducir / pausar (cuando el plugin tiene el foco)
 bool EscalaLabEditor::keyPressed (const juce::KeyPress& key)
 {
+    if (voicePanel.isVisible() && (key.getKeyCode() == 'R' || key.getKeyCode() == 'r'))
+    {
+        voicePanel.toggleRecording();
+        return true;
+    }
     if (key.getKeyCode() == juce::KeyPress::returnKey)
     {
         proc.togglePreview();

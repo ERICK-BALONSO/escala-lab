@@ -2,6 +2,11 @@
 
 Plugin VST3 para FL Studio (y otros DAW) que te ayuda a hacer melodías sin saber teoría musical.
 
+## Nuevo en 0.8
+- **Voz a MIDI**: graba tu tarareo (o una guitarra, flauta... una nota a la vez) con el micrófono, o suelta un audio, y las notas aparecen en el piano roll para corregirlas. Acomoda al ritmo (libre, 1/16, 1/8), ajusta a tu escala, cambia de octava y adivina la tonalidad de lo que cantaste.
+- **Separación con IA** (Demucs de Meta, licencia MIT, corre en tu compu con ONNX Runtime): **Voz**, **Instrumental (sin voz)**, **Batería**, **Bajo** y **Melodía y acordes**. Desde el lector, "Melodía de la voz al piano roll" saca lo que canta la voz.
+- El instalador pone la IA en `C:\ProgramData\MonoBoy-Lab\IA`. Sin esa carpeta, el plugin usa la separación básica.
+
 ## Qué hace (versión 0.7)
 - **Pantalla de inicio**, logo y diseño verde neón.
 - **Acordes**: progresiones en la misma escala según el estilo; la melodía se acomoda a los acordes. Exporta melodía y acordes juntos o por separado.
@@ -48,4 +53,6 @@ cmake --build build --config Release
 Pruebas automáticas: `cmake -B build -DESCALALAB_TESTS=ON` y luego corre `EscalaLabTests`.
 
 ## Próximas fases
-- Fase 3: separación con IA (voz, batería, bajo, otros) como app acompañante.
+
+## Modelo de IA
+`tools/export_demucs_onnx.py` exporta HTDemucs a ONNX (la STFT se hace en C++, `Source/AiSeparator.cpp`). GitHub Actions lo genera solo para el instalador.

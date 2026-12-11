@@ -36,13 +36,18 @@ public:
 
     void startAnalysis (const juce::File& f);
     void chooseFile();
-    bool isBusy() const { return job != nullptr; }
+    bool isBusy() const { return job != nullptr && ! analysisDone; }    // analizando tonalidad/BPM
+    bool isSeparating() const { return job != nullptr && analysisDone; } // separando pistas
 
     std::function<void()> onClose;
+    std::function<void (juce::File)> onMelodyFromFile; // "pasar la melodía de la voz al piano roll"
 
 private:
     void timerCallback() override;
     void finished (SongAnalysis r);
+    void stemsFinished (SongAnalysis r);
+    bool analysisDone = false;
+    float shownStemProgress = 0.0f;
     void updateVisibility();
 
     EscalaLabProcessor& proc;
@@ -53,8 +58,11 @@ private:
 
     juce::TextButton useAllButton { "Usar todo" }, useKeyButton { "Usar escala" }, useBpmButton { "Usar BPM" },
                      useRhythmButton { "Usar su ritmo" }, anotherButton { "Analizar otra" }, folderButton { "Abrir carpeta" },
-                     cancelButton { "Cancelar" }, closeButton { "Cerrar" }, swapButton { "Cambiar" };
-    StemChip drumsChip { "Bateria", juce::Colour (0xffff6584) },
+                     cancelButton { "Cancelar" }, closeButton { "Cerrar" }, swapButton { "Cambiar" },
+                     stopStemsButton { "Detener" }, voiceMidiButton { "Melodia de la voz al piano roll" };
+    StemChip vocalsChip { "Voz", juce::Colour (0xffa98bff) },
+             instChip { "Instrumental (sin voz)", juce::Colour (0xff3cff6a) },
+             drumsChip { "Bateria", juce::Colour (0xffff6584) },
              bassChip { "Bajo", juce::Colour (0xffffa451) },
              melodicChip { "Melodia y acordes", juce::Colour (0xff6ee7f0) };
     juce::Label appliedLabel;

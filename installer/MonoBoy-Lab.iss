@@ -1,6 +1,6 @@
 ; Instalador de MonoBoy-Lab (Inno Setup 6)
 #ifndef MyAppVersion
-  #define MyAppVersion "0.7.0"
+  #define MyAppVersion "0.8.0"
 #endif
 
 [Setup]
@@ -15,7 +15,7 @@ OutputDir=..\build\installer
 OutputBaseFilename=MonoBoy-Lab-Instalador-{#MyAppVersion}
 SetupIconFile=..\Assets\icon.ico
 UninstallDisplayIcon={app}\MonoBoy-Lab.exe
-Compression=lzma2
+Compression=lzma2/max
 SolidCompression=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -33,6 +33,8 @@ Name: "desktopicon"; Description: "Crear acceso directo en el escritorio (versio
 Source: "..\build\EscalaLab_artefacts\Release\VST3\MonoBoy-Lab.vst3\*"; DestDir: "{commoncf64}\VST3\MonoBoy-Lab.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; Version que se abre sola (sin FL)
 Source: "..\build\EscalaLab_artefacts\Release\Standalone\MonoBoy-Lab.exe"; DestDir: "{app}"; Flags: ignoreversion
+; IA para separar la voz (Demucs de Meta + ONNX Runtime de Microsoft, licencia MIT)
+Source: "..\build\IA\*"; DestDir: "{commonappdata}\MonoBoy-Lab\IA"; Flags: ignoreversion recursesubdirs
 
 [InstallDelete]
 ; Quita la version vieja (Escala Lab) si existe

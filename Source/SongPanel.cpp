@@ -1,5 +1,6 @@
 #include "SongPanel.h"
 #include "Theme.h"
+#include "AiSeparator.h"
 
 namespace
 {
@@ -64,14 +65,24 @@ SongPanel::SongPanel (EscalaLabProcessor& p) : proc (p)
         repaint();
     };
     folderButton.onClick = [this] { if (proc.lastAnalysis.drums.existsAsFile()) proc.lastAnalysis.drums.revealToUser(); };
-    cancelButton.onClick = [this] { job.reset(); updateVisibility(); repaint(); };
+    cancelButton.onClick = [this] { job.reset(); analysisDone = false; updateVisibility(); repaint(); };
+    stopStemsButton.onClick = [this] { job.reset(); analysisDone = false; stopTimer(); updateVisibility(); repaint(); };
+    voiceMidiButton.setColour (juce::TextButton::buttonColourId, Theme::neon);
+    voiceMidiButton.setTooltip ("Saca la melodia que canta la voz y la pone en el piano roll para que la corrijas");
+    voiceMidiButton.onClick = [this]
+    {
+        const auto& an = proc.lastAnalysis;
+        const auto f = an.vocals.existsAsFile() ? an.vocals : an.melodic;
+        if (f.existsAsFile() && onMelodyFromFile) onMelodyFromFile (f);
+    };
     closeButton.onClick = [this] { if (onClose) onClose(); };
 
     appliedLabel.setColour (juce::Label::textColourId, Theme::accentBoth);
     appliedLabel.setFont (juce::FontOptions (12.0f));
 
     for (auto* c : std::initializer_list<juce::Component*> { &useAllButton, &useKeyButton, &useBpmButton, &useRhythmButton, &anotherButton, &swapButton,
-                                                             &folderButton, &cancelButton, &closeButton, &drumsChip, &bassChip, &melodicChip, &appliedLabel })
+                                                             &folderButton, &cancelButton, &closeButton, &drumsChip, &bassChip, &melodicChip, &appliedLabel,
+                                                             &vocalsChip, &instChip, &stopStemsButton, &voiceMidiButton })
         addChildComponent (c);
 
     closeButton.setVisible (true);
@@ -86,15 +97,24 @@ SongPanel::~SongPanel()
 
 void SongPanel::updateVisibility()
 {
-    const bool busy = job != nullptr;
+    const bool busy = isBusy();
     const bool hasResult = ! busy && proc.lastAnalysis.ok;
+    const auto& an0 = proc.lastAnalysis;
     const bool hasError = ! busy && ! proc.lastAnalysis.ok && proc.lastAnalysis.error.isNotEmpty();
 
     for (auto* c : std::initializer_list<juce::Component*> { &useAllButton, &useKeyButton, &useBpmButton, &useRhythmButton, &swapButton,
                                                              &folderButton, &drumsChip, &bassChip, &melodicChip, &appliedLabel })
         c->setVisible (hasResult);
+    vocalsChip.setVisible (hasResult && (an0.aiStems || ! an0.stemsReady));
+    instChip.setVisible (hasResult && (an0.aiStems || ! an0.stemsReady));
+    stopStemsButton.setVisible (hasResult && isSeparating());
+    voiceMidiButton.setVisible (hasResult && an0.stemsReady);
+    voiceMidiButton.setButtonText (an0.aiStems ? "Melodia de la voz al piano roll" : "Melodia (sin IA) al piano roll");
+    folderButton.setVisible (hasResult && an0.stemsReady);
     anotherButton.setVisible (hasResult || hasError);
     cancelButton.setVisible (busy);
+    vocalsChip.setFile (an0.vocals);
+    instChip.setFile (an0.instrumental);
 
     drumsChip.setFile (proc.lastAnalysis.drums);
     bassChip.setFile (proc.lastAnalysis.bass);
@@ -123,13 +143,15 @@ void SongPanel::chooseFile()
 void SongPanel::startAnalysis (const juce::File& f)
 {
     if (isBusy()) return;
+    job.reset(); // si estaba separando otra, la detenemos
+    analysisDone = false;
     analyzingName = f.getFileName();
     shownProgress = 0.0f;
+    shownStemProgress = 0.0f;
     appliedLabel.setText ({}, juce::dontSendNotification);
-    job = std::make_unique<SongAnalyzerJob> (f, [safe = juce::Component::SafePointer<SongPanel> (this)] (SongAnalysis r)
-    {
-        if (safe != nullptr) safe->finished (std::move (r));
-    });
+    job = std::make_unique<SongAnalyzerJob> (f,
+        [safe = juce::Component::SafePointer<SongPanel> (this)] (SongAnalysis r) { if (safe != nullptr) safe->finished (std::move (r)); },
+        [safe = juce::Component::SafePointer<SongPanel> (this)] (SongAnalysis r) { if (safe != nullptr) safe->stemsFinished (std::move (r)); });
     job->startThread (juce::Thread::Priority::low);
     startTimerHz (20);
     updateVisibility();
@@ -138,9 +160,22 @@ void SongPanel::startAnalysis (const juce::File& f)
 
 void SongPanel::finished (SongAnalysis r)
 {
-    job.reset();
-    stopTimer();
     proc.lastAnalysis = std::move (r);
+    analysisDone = true;
+    if (! proc.lastAnalysis.ok) { job.reset(); stopTimer(); analysisDone = false; }
+    updateVisibility();
+    repaint();
+}
+
+void SongPanel::stemsFinished (SongAnalysis r)
+{
+    auto& an = proc.lastAnalysis;
+    an.drums = r.drums; an.bass = r.bass; an.melodic = r.melodic;
+    an.vocals = r.vocals; an.instrumental = r.instrumental;
+    an.aiStems = r.aiStems; an.stemsReady = r.stemsReady; an.stemsError = r.stemsError;
+    job.reset();
+    analysisDone = false;
+    stopTimer();
     updateVisibility();
     repaint();
 }
@@ -150,6 +185,7 @@ void SongPanel::timerCallback()
     if (job != nullptr)
     {
         shownProgress = job->progress.load();
+        shownStemProgress = job->stemProgress.load();
         repaint();
     }
 }
@@ -193,7 +229,7 @@ void SongPanel::paint (juce::Graphics& g)
         g.setColour (Theme::text);
         g.setFont (juce::FontOptions (15.0f));
         const juce::String stage = shownProgress < 0.4f ? "Escuchando las notas..." : shownProgress < 0.55f ? "Buscando el ritmo y el BPM..."
-                                                                                                            : "Separando bateria, bajo y melodia...";
+                                                                                                            : "Buscando el ritmo...";
         g.drawText (stage + "  " + juce::String ((int) (shownProgress * 100)) + "%", c.removeFromTop (30), juce::Justification::centred);
         g.setColour (Theme::textDim);
         g.setFont (juce::FontOptions (12.0f));
@@ -226,7 +262,8 @@ void SongPanel::paint (juce::Graphics& g)
         g.setFont (juce::FontOptions (14.0f));
         g.drawText ("o haz clic para buscarla", drop.withTrimmedTop (drop.getHeight() * 0.55f).withHeight (24), juce::Justification::centredTop);
         g.setFont (juce::FontOptions (12.0f));
-        g.drawText ("Te digo la tonalidad, la escala y el BPM, copio su ritmo y la separo en bateria, bajo y melodia.",
+        g.drawText (AiSeparator::isAvailable() ? "Te digo la tonalidad, la escala y el BPM, copio su ritmo y la separo con IA en voz, bateria, bajo y melodia."
+                                               : "Te digo la tonalidad, la escala y el BPM, copio su ritmo y la separo en bateria, bajo y melodia.",
                     drop.withTrimmedTop (drop.getHeight() * 0.55f + 30).withHeight (20), juce::Justification::centredTop);
         if (a.error.isNotEmpty())
         {
@@ -313,9 +350,32 @@ void SongPanel::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
     g.drawText ("Pasalo a tu plugin", rx, 56, 300, 20, juce::Justification::centredLeft);
     g.drawText ("Pistas separadas (arrastralas a FL)", rx, 160, 360, 20, juce::Justification::centredLeft);
-    g.setColour (Theme::textDim);
     g.setFont (juce::FontOptions (11.0f));
-    g.drawText ("Separacion basica (sin IA): la voz queda junto con la melodia.", rx, 246, 420, 16, juce::Justification::centredLeft);
+    const int sy = 316;
+    if (isSeparating())
+    {
+        const bool ai = AiSeparator::isAvailable();
+        g.setColour (Theme::text);
+        g.setFont (juce::FontOptions (13.0f));
+        g.drawText ((ai ? "Separando con IA (voz, bateria, bajo y melodia)...  " : "Separando bateria, bajo y melodia...  ")
+                        + juce::String ((int) (shownStemProgress * 100)) + "%",
+                    rx, sy, 440, 20, juce::Justification::centredLeft);
+        auto bar = juce::Rectangle<float> ((float) rx, (float) sy + 24, (float) (getWidth() - rx - 130), 14.0f);
+        Theme::drawPill (g, bar, 7.0f, false, false, false);
+        auto fill = bar.withWidth (juce::jmax (14.0f, bar.getWidth() * shownStemProgress));
+        g.setGradientFill (juce::ColourGradient (Theme::neonDark, fill.getX(), 0, Theme::neon, fill.getRight(), 0, false));
+        g.fillRoundedRectangle (fill.reduced (1.5f), 6.0f);
+        g.setColour (Theme::textDim);
+        g.setFont (juce::FontOptions (11.0f));
+        if (ai) g.drawText ("La IA tarda unos 2 a 4 minutos por cancion. Mientras, ya puedes usar la escala y el BPM.", rx, sy + 42, 460, 16, juce::Justification::centredLeft);
+    }
+    else if (a.stemsReady)
+    {
+        g.setColour (Theme::textDim);
+        g.drawText (a.aiStems ? "Separado con IA (Demucs)." : "Separacion basica (sin IA): la voz queda junto con la melodia."
+                                    + juce::String (a.stemsError.isNotEmpty() ? "  " + a.stemsError : juce::String()),
+                    rx, sy - 6, 460, 16, juce::Justification::centredLeft);
+    }
 }
 
 void SongPanel::resized()
@@ -333,11 +393,17 @@ void SongPanel::resized()
     appliedLabel.setBounds (rx, 120, rw, 18);
 
     const int cw = (rw - 12) / 3;
-    drumsChip.setBounds (rx, 184, cw, 56);
-    bassChip.setBounds (rx + cw + 6, 184, cw, 56);
-    melodicChip.setBounds (rx + (cw + 6) * 2, 184, cw, 56);
+    const bool twoRows = vocalsChip.isVisible();
+    const int y1 = 184, y2 = twoRows ? 246 : 184;
+    vocalsChip.setBounds (rx, y1, (rw - 6) / 2, 56);
+    instChip.setBounds (rx + (rw - 6) / 2 + 6, y1, (rw - 6) / 2, 56);
+    drumsChip.setBounds (rx, y2, cw, 56);
+    bassChip.setBounds (rx + cw + 6, y2, cw, 56);
+    melodicChip.setBounds (rx + (cw + 6) * 2, y2, cw, 56);
+    stopStemsButton.setBounds (getWidth() - 120, 334, 96, 30);
 
-    folderButton.setBounds (rx, 270, 130, 32);
-    anotherButton.setBounds (rx + 140, 270, 130, 32);
+    voiceMidiButton.setBounds (rx, 360, juce::jmin (rw, 300), 40);
+    folderButton.setBounds (rx, 410, 130, 32);
+    anotherButton.setBounds (rx + 140, 410, 130, 32);
     if (! proc.lastAnalysis.ok) anotherButton.setBounds (getWidth() / 2 - 65, getHeight() - 46, 130, 32);
 }

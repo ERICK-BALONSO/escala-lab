@@ -1,4 +1,6 @@
 // Pruebas rápidas: genera melodías, revisa que estén en la escala, reproduce y exporta MIDI.
+#include "../Source/MelodyDetector.h"
+#include "../Source/AiSeparator.h"
 #include "../Source/PluginProcessor.h"
 #include "../Source/SongAnalyzer.h"
 #include <iostream>
@@ -220,6 +222,99 @@ int main (int argc, char** argv)
             allOk &= finite && peak > 0.02f && peak < 1.0f;
         }
         check (allOk, "los 11 sonidos suenan bien (sin saturar ni quedarse mudos)");
+    }
+
+
+    // Voz a MIDI: un "tarareo" sintético (con vibrato, un poco desafinado y con ruido)
+    {
+        const double sr = 48000.0, bpm = 100.0, stepSec = 60.0 / bpm / 4.0;
+        // La menor: La4 Do5 Si4 La4 Mi4 Sol4 La4 La4 (corcheas y negras), con dos notas repetidas
+        struct N { int pitch; int start; int len; };
+        const std::vector<N> mel { {69,0,2},{72,2,2},{71,4,2},{69,6,4},{64,10,2},{67,12,2},{69,14,3},{69,18,6} };
+        const double lead = 0.6;   // silencio al inicio
+        const int total = (int) ((lead + 26 * stepSec) * sr);
+        std::vector<float> x ((size_t) total, 0.0f);
+        juce::Random rnd (7);
+        double phase = 0;
+        for (int i = 0; i < total; ++i)
+        {
+            const double t = i / sr - lead;
+            float amp = 0; double midi = 0;
+            for (auto& n : mel)
+            {
+                const double a = n.start * stepSec, b = (n.start + n.len) * stepSec - 0.04; // pequeño hueco entre notas
+                if (t >= a && t < b)
+                {
+                    midi = n.pitch - 0.3 + 0.25 * std::sin (2 * juce::MathConstants<double>::pi * 5.5 * t); // 30 cents bajo + vibrato
+                    amp = (float) juce::jmin (1.0, (t - a) / 0.03) * (float) juce::jmin (1.0, (b - t) / 0.03);
+                }
+            }
+            const double f = 440.0 * std::pow (2.0, (midi - 69) / 12.0);
+            if (amp > 0) phase += 2 * juce::MathConstants<double>::pi * f / sr;
+            const float v = (float) (std::sin (phase) + 0.5 * std::sin (2 * phase) + 0.25 * std::sin (3 * phase));
+            x[(size_t) i] = 0.25f * amp * v + 0.003f * (rnd.nextFloat() * 2 - 1);
+        }
+        auto curve = MelodyDetector::track (x.data(), total, sr);
+        DetectOptions o; o.bpm = bpm; o.quantize = 1;
+        auto r = MelodyDetector::toNotes (curve, o);
+        juce::String got;
+        for (auto& n : r.pattern.notes) got << n.pitch << "@" << n.start << "/" << n.length << " ";
+        std::cout << "     detectado: " << got << "\n     tonalidad: " << SongAnalyzer::keyName (r.keyRoot, r.keyMinor) << "\n";
+        bool same = r.pattern.notes.size() == mel.size();
+        for (size_t k = 0; same && k < mel.size(); ++k)
+            same = r.pattern.notes[k].pitch == mel[k].pitch && std::abs (r.pattern.notes[k].start - mel[k].start) < 0.01;
+        check (same, "voz a MIDI: encuentra las 8 notas (incluidas las repetidas) con su altura y su tiempo");
+        check ((r.keyRoot == 9 && r.keyMinor) || (r.keyRoot == 0 && ! r.keyMinor), "voz a MIDI: adivina la tonalidad (La menor)");
+        // octava y ajuste a escala
+        o.octaveShift = -1; o.snapToScale = true; o.scaleMask = Scales::mask (9, 1);
+        auto r2 = MelodyDetector::toNotes (curve, o);
+        check (! r2.pattern.notes.empty() && r2.pattern.notes[0].pitch == 57, "voz a MIDI: cambiar de octava funciona");
+        // nota en vivo
+        const float live = MelodyDetector::pitchOf (x.data() + (int) ((lead + 0.1) * sr), (int) (0.08 * sr), sr);
+        std::cout << "     nota en vivo: " << live << "\n";
+        check (std::abs (live - 68.7f) < 0.6f, "voz a MIDI: la nota en vivo se ve bien");
+        // silencio = sin notas
+        std::vector<float> quiet ((size_t) sr * 2);
+        for (auto& v : quiet) v = 0.002f * (rnd.nextFloat() * 2 - 1);
+        auto rq = MelodyDetector::toNotes (MelodyDetector::track (quiet.data(), (int) quiet.size(), sr), o);
+        check (rq.pattern.notes.empty(), "voz a MIDI: el silencio no inventa notas");
+        // pegar en el piano roll
+        p.setPattern (r.pattern);
+        check (p.getPattern().notes.size() == mel.size() && p.getPattern().lengthSteps == 32, "voz a MIDI: se pega en el piano roll (2 compases)");
+    }
+
+    // Separación con IA: MONOBOY_AI_TEST="mezcla.wav|voz_referencia.wav"
+    {
+        const auto spec = juce::SystemStats::getEnvironmentVariable ("MONOBOY_AI_TEST", {});
+        if (spec.isNotEmpty())
+        {
+            check (AiSeparator::isAvailable(), "IA: se encuentra el modelo y el motor");
+            auto parts = juce::StringArray::fromTokens (spec, "|", "");
+            juce::AudioFormatManager fm; fm.registerBasicFormats();
+            std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (juce::File (parts[0])));
+            std::unique_ptr<juce::AudioFormatReader> rr (fm.createReaderFor (juce::File (parts[1])));
+            juce::AudioBuffer<float> mix (2, (int) rd->lengthInSamples), ref (2, (int) rr->lengthInSamples);
+            rd->read (&mix, 0, mix.getNumSamples(), 0, true, true);
+            rr->read (&ref, 0, ref.getNumSamples(), 0, true, true);
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            auto res = AiSeparator::separate (mix, rd->sampleRate, {}, {});
+            std::cout << "     IA: " << (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0 << " s, " << res.error << "\n";
+            check (res.ok, "IA: separa sin errores");
+            if (res.ok)
+            {
+                const auto& v = res.stems[AiSeparator::vocals];
+                double num = 0, den = 0;
+                const int n = juce::jmin (v.getNumSamples(), ref.getNumSamples());
+                for (int ch = 0; ch < 2; ++ch)
+                    for (int i = 0; i < n; ++i) { const double a = ref.getSample (ch, i), b = v.getSample (ch, i); num += a * a; den += (a - b) * (a - b); }
+                const double sdr = 10 * std::log10 (num / juce::jmax (1e-12, den));
+                std::cout << "     IA: voz igual a la de Demucs original: " << sdr << " dB\n";
+                check (sdr > 25.0, "IA: la voz sale igual que con Demucs original (> 25 dB)");
+            }
+            SongAnalysis an; std::atomic<float> pr { 0 };
+            SongAnalyzer::separateStems (juce::File (parts[0]), an, pr, [] { return false; });
+            check (an.aiStems && an.vocals.existsAsFile() && an.instrumental.existsAsFile() && an.drums.existsAsFile(), "IA: el lector crea voz, instrumental, bateria, bajo y melodia");
+        }
     }
 
     // Lector de canciones: argumentos "archivo|tonica|menor(0/1)|bpm"
