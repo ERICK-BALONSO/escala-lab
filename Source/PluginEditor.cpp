@@ -1,4 +1,10 @@
 #include "PluginEditor.h"
+
+#ifdef JucePlugin_VersionString
+ #define MONOBOY_VERSION JucePlugin_VersionString
+#else
+ #define MONOBOY_VERSION "dev"
+#endif
 #include "Theme.h"
 #include "Sounds.h"
 #include "BinaryData.h"
@@ -222,7 +228,7 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     for (auto* c : std::initializer_list<juce::Component*> { &bpmLabel, &bpmSlider, &followHostToggle, &descLabel }) addAndMakeVisible (c);
     playWithHostAtt = std::make_unique<ButtonAttach> (proc.params, "playWithHost", playWithHostToggle);
     playWithHostToggle.setColour (juce::ToggleButton::textColourId, Theme::text);
-    playWithHostToggle.setTooltip ("Encendido: la melodia suena (y manda MIDI) cuando le das Play en FL. Apagado: solo suena con Enter.");
+    playWithHostToggle.setTooltip ("Encendido: la melodia suena (y manda MIDI) cuando le das Play en FL. Apagado: solo suena con la barra espaciadora.");
     addAndMakeVisible (playWithHostToggle);
     clearButton.onClick = [this] { proc.clearPattern(); };
     saveButton.onClick = [this] { saveMidi(); };
@@ -258,7 +264,7 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     rollViewport.setScrollBarsShown (true, false);
     addAndMakeVisible (rollViewport);
 
-    styleLabel (tipLabel, "Enter = play/pausa  |  teclas 1-8 = variaciones  |  Clic = poner nota  |  arrastrar = mover  |  borde derecho = alargar  |  clic derecho o doble clic = borrar  |  clic en el teclado = escuchar nota", 12.0f);
+    styleLabel (tipLabel, "Espacio = play/pausa  |  teclas 1-8 = variaciones  |  Clic = poner nota  |  arrastrar = mover  |  borde derecho = alargar  |  clic derecho o doble clic = borrar  |  clic en el teclado = escuchar nota", 12.0f);
     addAndMakeVisible (tipLabel);
 
     setResizable (true, true);
@@ -394,7 +400,7 @@ void EscalaLabEditor::paint (juce::Graphics& g)
     g.drawText ("MonoBoy-Lab", logo.isValid() ? 64 : 16, 6, 200, 28, juce::Justification::centredLeft);
     g.setColour (Theme::neon.withAlpha (0.8f));
     g.setFont (juce::FontOptions (10.0f));
-    g.drawText ("version " JucePlugin_VersionString, logo.isValid() ? 66 : 18, 32, 120, 12, juce::Justification::centredLeft);
+    g.drawText (juce::String ("version ") + MONOBOY_VERSION, logo.isValid() ? 66 : 18, 32, 120, 12, juce::Justification::centredLeft);
 
     // Panel de escalas (borde neón) y panel del generador (vidrio oscuro)
     Theme::drawNeonPanel (g, { 12.0f, 52.0f, W - 24.0f, 74.0f }, 14.0f);
@@ -661,7 +667,7 @@ void EscalaLabEditor::timerCallback()
         const auto d = proc.getPattern().description;
         const auto text = d.isEmpty() ? juce::String() : "Variacion " + juce::String (proc.getSelectedVariation() + 1) + ":  " + d;
         if (descLabel.getText() != text) descLabel.setText (text, juce::dontSendNotification);
-        const juce::String playText = proc.isPreviewing() ? "Pausa (Enter)" : "Play (Enter)";
+        const juce::String playText = proc.isPreviewing() ? "Pausa (Espacio)" : "Play (Espacio)";
         if (playButton.getButtonText() != playText) playButton.setButtonText (playText);
         const bool follow = proc.params.getRawParameterValue ("followHost")->load() > 0.5f;
         bpmSlider.setAlpha (follow ? 0.55f : 1.0f);
@@ -669,9 +675,9 @@ void EscalaLabEditor::timerCallback()
     if (playButton.getToggleState() != proc.isPreviewing())
         playButton.setToggleState (proc.isPreviewing(), juce::dontSendNotification);
 
-    // Enter también funciona dentro de FL (FL a veces se queda con la tecla):
+    // La barra espaciadora también funciona dentro de FL (FL a veces se queda con la tecla):
     // si el mouse está sobre el plugin o el plugin tiene el foco, revisamos la tecla directamente.
-    const bool enterDown = juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::returnKey);
+    const bool enterDown = juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::spaceKey);
     const bool typing = isTypingInTextBox();
     if (enterDown && ! enterWasDown && isShowing() && (isMouseOver (true) || hasKeyboardFocus (true))
         && ! typing && ! wasTyping)
@@ -694,7 +700,7 @@ void EscalaLabEditor::togglePlayFromKey()
     proc.togglePreview();
 }
 
-// Enter = reproducir / pausar (cuando el plugin tiene el foco)
+// Espacio = reproducir / pausar (cuando el plugin tiene el foco)
 bool EscalaLabEditor::keyPressed (const juce::KeyPress& key)
 {
     if (voicePanel.isVisible() && (key.getKeyCode() == 'R' || key.getKeyCode() == 'r'))
@@ -702,7 +708,7 @@ bool EscalaLabEditor::keyPressed (const juce::KeyPress& key)
         voicePanel.toggleRecording();
         return true;
     }
-    if (key.getKeyCode() == juce::KeyPress::returnKey)
+    if (key.getKeyCode() == juce::KeyPress::spaceKey)
     {
         if (! isTypingInTextBox() && ! wasTyping) togglePlayFromKey();
         return true;

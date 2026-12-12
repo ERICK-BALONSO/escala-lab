@@ -95,7 +95,7 @@ private:
 
     juce::TextButton generateButton { "Generar melodias" };
     std::array<juce::TextButton, EscalaLabProcessor::numVariations> variationButtons;
-    juce::TextButton playButton { "Play (Enter)" }, clearButton { "Limpiar" }, saveButton { "Guardar .mid" };
+    juce::TextButton playButton { "Play (Espacio)" }, clearButton { "Limpiar" }, saveButton { "Guardar .mid" };
     juce::TextButton likeButton { "Me gusta" }, dislikeButton { "No me gusta" };
     juce::ComboBox presetBox;
     juce::TextButton savePresetButton { "+" }, midiHelpButton { "MIDI directo a FL" };
