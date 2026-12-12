@@ -391,7 +391,10 @@ void EscalaLabEditor::paint (juce::Graphics& g)
     }
     g.setColour (Theme::text);
     g.setFont (juce::FontOptions (21.0f, juce::Font::bold));
-    g.drawText ("MonoBoy-Lab", logo.isValid() ? 64 : 16, 8, 200, 30, juce::Justification::centredLeft);
+    g.drawText ("MonoBoy-Lab", logo.isValid() ? 64 : 16, 6, 200, 28, juce::Justification::centredLeft);
+    g.setColour (Theme::neon.withAlpha (0.8f));
+    g.setFont (juce::FontOptions (10.0f));
+    g.drawText ("version " JucePlugin_VersionString, logo.isValid() ? 66 : 18, 32, 120, 12, juce::Justification::centredLeft);
 
     // Panel de escalas (borde neón) y panel del generador (vidrio oscuro)
     Theme::drawNeonPanel (g, { 12.0f, 52.0f, W - 24.0f, 74.0f }, 14.0f);
