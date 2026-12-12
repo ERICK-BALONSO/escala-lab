@@ -20,6 +20,27 @@ jobs:
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
       - name: Compilar
         run: cmake --build build --config Release --target EscalaLab_VST3 EscalaLab_Standalone
+      - name: Probar que la app abre (Windows)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $exe = "build/EscalaLab_artefacts/Release/Standalone/MonoBoy-Lab.exe"
+          $p = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 15
+          $p.Refresh()
+          if ($p.HasExited) { Write-Host "LA APP SE CERRO. Codigo de salida: $($p.ExitCode)" } else { Write-Host "LA APP SIGUE ABIERTA (bien)"; Stop-Process -Id $p.Id -Force }
+          Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-3)} -ErrorAction SilentlyContinue |
+            Where-Object { $_.Message -match 'MonoBoy' } | ForEach-Object { Write-Host "EVENTO: $($_.Id) $($_.Message)" }
+      - name: Probar el plugin con pluginval (Windows)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pv
+          & pv/pluginval.exe --strictness-level 5 --validate-in-process --timeout-ms 120000 "build/EscalaLab_artefacts/Release/VST3/MonoBoy-Lab.vst3"
+          Write-Host "pluginval termino con codigo $LASTEXITCODE"
       - name: Preparar la IA (modelo Demucs + ONNX Runtime)
         if: runner.os == 'Windows'
         uses: actions/cache@v4
