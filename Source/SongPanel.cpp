@@ -27,8 +27,33 @@ void StemChip::paint (juce::Graphics& g)
     g.drawText (name, r.reduced (10, 4).withTrimmedBottom (r.getHeight() * 0.4f), juce::Justification::centredLeft);
     g.setColour (Theme::textDim);
     g.setFont (juce::FontOptions (11.0f));
-    g.drawText (ready ? juce::String::fromUTF8 ("\xe2\x86\x97 arrastrala a FL") : "...", r.reduced (10, 4).withTrimmedTop (r.getHeight() * 0.5f),
+    g.drawText (ready ? juce::String::fromUTF8 (onToMidi ? "\xe2\x86\x97 arrastrala" : "\xe2\x86\x97 arrastrala a FL") : "...", r.reduced (10, 4).withTrimmedTop (r.getHeight() * 0.5f),
                 juce::Justification::centredLeft);
+
+    if (ready && onToMidi)
+    {
+        const auto m = midiArea().toFloat();
+        Theme::drawPill (g, m, m.getHeight() * 0.45f, false, overMidi, false);
+        Theme::drawNeonRim (g, m, m.getHeight() * 0.45f, colour, overMidi ? 1.0f : 0.6f);
+        g.setColour (Theme::text);
+        g.setFont (juce::FontOptions (11.5f, juce::Font::bold));
+        g.drawText ("Sacar MIDI", m.toNearestInt(), juce::Justification::centred);
+    }
+}
+
+void StemChip::mouseMove (const juce::MouseEvent& e)
+{
+    const bool over = onToMidi && file.existsAsFile() && midiArea().contains (e.getPosition());
+    if (over != overMidi) { overMidi = over; repaint(); }
+    setMouseCursor (over ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::DraggingHandCursor);
+}
+
+void StemChip::mouseUp (const juce::MouseEvent& e)
+{
+    const bool wasDrag = dragging || e.getDistanceFromDragStart() >= 6;
+    dragging = false;
+    if (! wasDrag && onToMidi && file.existsAsFile() && midiArea().contains (e.getPosition()))
+        onToMidi (file);
 }
 
 void StemChip::mouseDrag (const juce::MouseEvent& e)
@@ -78,6 +103,13 @@ SongPanel::SongPanel (EscalaLabProcessor& p) : proc (p)
         if (f.existsAsFile() && onMelodyFromFile) onMelodyFromFile (f);
     };
     closeButton.onClick = [this] { if (onClose) onClose(); };
+
+    // "Sacar MIDI" en cada pista con notas: la manda al detector de melodías sin guardar nada
+    auto toMidi = [this] (int octave) { return [this, octave] (juce::File f) { if (onStemToMidi) onStemToMidi (f, octave); }; };
+    vocalsChip.onToMidi = toMidi (0);
+    bassChip.onToMidi = toMidi (1);      // el bajo sube una octava para que se vea en el piano roll
+    melodicChip.onToMidi = toMidi (0);
+    instChip.onToMidi = toMidi (0);
 
     layersButton.setColour (juce::TextButton::buttonColourId, Theme::accent1);
     layersButton.setTooltip ("Saca melodia, acordes, bajo y arreglos de la cancion y los pone en el piano roll, cada uno en su capa. Ahi los escuchas juntos o separados.");

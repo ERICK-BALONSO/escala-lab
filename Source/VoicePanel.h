@@ -75,7 +75,7 @@ public:
     void visibilityChanged() override;
     void mouseUp (const juce::MouseEvent&) override;
 
-    void loadFile (const juce::File& f, bool alreadyIsolated, double songBpm = 0.0); // songBpm: si viene del lector
+    void loadFile (const juce::File& f, bool alreadyIsolated, double songBpm = 0.0, int octave = 0); // songBpm: si viene del lector
     void toggleRecording();
 
     std::function<void()> onClose, onPasted;

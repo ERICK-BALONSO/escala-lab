@@ -12,14 +12,17 @@ public:
     void setFile (const juce::File& f) { file = f; repaint(); }
     void paint (juce::Graphics&) override;
     void mouseDrag (const juce::MouseEvent&) override;
-    void mouseUp (const juce::MouseEvent&) override { dragging = false; }
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent& e) override;
     void mouseEnter (const juce::MouseEvent&) override { hover = true; setMouseCursor (juce::MouseCursor::DraggingHandCursor); repaint(); }
+    std::function<void (juce::File)> onToMidi;   // botón "Sacar MIDI" (al detector de melodías)
     void mouseExit (const juce::MouseEvent&) override { hover = false; repaint(); }
 private:
+    juce::Rectangle<int> midiArea() const { return { getWidth() - 88, getHeight() - 28, 80, 22 }; }
     juce::String name;
     juce::Colour colour;
     juce::File file;
-    bool hover = false, dragging = false;
+    bool hover = false, dragging = false, overMidi = false;
 };
 
 // Pantalla "Analizar canción": sueltas un WAV/MP3 y te dice tonalidad, escala, BPM y ritmo,
@@ -43,6 +46,7 @@ public:
 
     std::function<void()> onClose;
     std::function<void (juce::File)> onMelodyFromFile; // "pasar la melodía de la voz al piano roll"
+    std::function<void (juce::File, int)> onStemToMidi; // una pista separada al detector de melodías (archivo, octava)
     std::function<void()> onLayersPasted;              // ya se pusieron las capas en el piano roll
 
 private:

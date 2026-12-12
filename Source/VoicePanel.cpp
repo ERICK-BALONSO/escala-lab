@@ -275,10 +275,11 @@ void VoicePanel::toggleRecording()
     repaint();
 }
 
-void VoicePanel::loadFile (const juce::File& f, bool alreadyIsolated, double songBpm)
+void VoicePanel::loadFile (const juce::File& f, bool alreadyIsolated, double songBpm, int octave)
 {
-    fixedBpm = songBpm;
     if (job != nullptr) return;
+    fixedBpm = songBpm;
+    octaveShift = juce::jlimit (-2, 2, octave);
     if (mic.isRecording()) mic.stopRecording();
     auto j = std::make_unique<VoiceJob>();
     j->file = f;

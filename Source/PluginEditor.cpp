@@ -387,6 +387,11 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     songButton.onClick = [this] { showSongPanel (! songPanel.isVisible()); };
     songPanel.onClose = [this] { showSongPanel (false); };
     songPanel.onMelodyFromFile = [this] (juce::File f) { showVoicePanel (true); voicePanel.loadFile (f, true, proc.lastAnalysis.bpm); };
+    songPanel.onStemToMidi = [this] (juce::File f, int octave)
+    {
+        showVoicePanel (true);
+        voicePanel.loadFile (f, true, proc.lastAnalysis.bpm, octave);
+    };
     songPanel.onLayersPasted = [this]
     {
         juce::Component::SafePointer<EscalaLabEditor> safe (this);
