@@ -21,12 +21,22 @@ struct Pattern
     std::vector<MelodyNote> chords;      // progresión de acordes (opcional)
     juce::String chordNames;             // ej. "Am - F - C - G"
     std::vector<std::array<bool, 12>> barChordTones; // notas del acorde de cada tramo
+    std::vector<MelodyNote> bass;        // línea de bajo (capa 3)
+    std::vector<MelodyNote> arp;         // arpegio / arreglo (capa 4)
+
+    // Capas: 0 = melodía, 1 = acordes, 2 = bajo, 3 = arpegio / arreglos
+    static constexpr int numLayers = 4;
+    std::vector<MelodyNote>& layer (int i)             { return i == 0 ? notes : (i == 1 ? chords : (i == 2 ? bass : arp)); }
+    const std::vector<MelodyNote>& layer (int i) const { return i == 0 ? notes : (i == 1 ? chords : (i == 2 ? bass : arp)); }
+    static const char* layerName (int i)               { static const char* n[] = { "Melodia", "Acordes", "Bajo", "Arpegio" }; return n[juce::jlimit (0, 3, i)]; }
+    bool hasExtraLayers() const                        { return ! chords.empty() || ! bass.empty() || ! arp.empty(); }
 };
 
 // Estilos de melodía. Cada uno tiene sus propios ritmos, largo de notas y forma de moverse.
 namespace Styles
 {
-    enum Id { Libre = 0, Pop, Trap, Reggaeton, RnB, Arpegio, Balada, Regional, Electronica, Dancehall, Afrobeat, numStyles };
+    enum Id { Libre = 0, Pop, Trap, Reggaeton, RnB, Arpegio, Balada, Regional, Electronica, Dancehall, Afrobeat,
+              Dembow, HipHop, FunkBR, Caribe, numStyles };
     juce::StringArray names();   // incluye "Sorpresa (mezcla)" al final
     constexpr int sorpresa = numStyles;
 }
@@ -52,7 +62,7 @@ public:
     static Pattern generate (const GeneratorSettings& s, juce::int64 seed);
 
     // Convierte el patrón en un archivo MIDI (960 ticks por negra).
-    // what: 0 = todo, 1 = solo melodía, 2 = solo acordes
+    // what: 0 = todo, 1 = solo melodía, 2 = solo acordes, 3 = solo bajo, 4 = solo arpegio
     static bool writeMidiFile (const Pattern& p, double bpm, const juce::File& file, int what = 0);
 
     // Swing (0..1) y humanizar (0..1): devuelve una copia con tiempos/fuerza ajustados.

@@ -33,6 +33,12 @@ namespace Theme
     inline const juce::Colour noteRoot   { 0xffa98bff };
     inline const juce::Colour noteOut    { 0xffff6584 };
     inline const juce::Colour playhead   { 0xffffe680 };
+    // colores de las capas: melodía, acordes, bajo, arpegio
+    inline juce::Colour layer (int i)
+    {
+        static const juce::Colour c[] = { juce::Colour (0xff6ee7f0), juce::Colour (0xff3cff6a), juce::Colour (0xffff9f43), juce::Colour (0xffff5fd2) };
+        return c[juce::jlimit (0, 3, i)];
+    }
 
     // Vidrio: relleno translúcido + reflejo arriba + borde fino.
     inline void drawGlass (juce::Graphics& g, juce::Rectangle<float> r, float radius,

@@ -30,6 +30,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout EscalaLabProcessor::createLa
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "swing", 1 }, "Swing", 0.0f, 1.0f, 0.0f));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "humanize", 1 }, "Humanizar", 0.0f, 1.0f, 0.0f));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "chords", 1 }, "Acordes", false));
+    for (int i = 0; i < Pattern::numLayers; ++i)
+        l.add (std::make_unique<AudioParameterBool> (ParameterID { EscalaLabProcessor::layerParamId (i), 1 },
+                                                     juce::String ("Escuchar ") + Pattern::layerName (i), true));
     return l;
 }
 
@@ -37,9 +40,11 @@ EscalaLabProcessor::EscalaLabProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       params (*this, nullptr, "EscalaLab", createLayout())
 {
-    for (int i = 0; i < 10; ++i) synth.addVoice (new Sounds::Voice (soundPreset));
-    synth.addSound (new Sounds::Sound());
+    for (int i = 0; i < 16; ++i) synth.addVoice (new Sounds::Voice (soundPreset, bassSound));
+    synth.addSound (new Sounds::Sound (false));
+    synth.addSound (new Sounds::Sound (true));
     for (auto id : { "swing", "humanize", "chords" }) params.addParameterListener (id, this);
+    for (int i = 0; i < Pattern::numLayers; ++i) params.addParameterListener (layerParamId (i), this);
     generateVariations();
 }
 
@@ -52,6 +57,7 @@ bool EscalaLabProcessor::isBusesLayoutSupported (const BusesLayout& layouts) con
 void EscalaLabProcessor::prepareToPlay (double sampleRate, int)
 {
     synth.setCurrentPlaybackSampleRate (sampleRate);
+    generated.ensureSize (4096);
 }
 
 // ---------- Escalas ----------
@@ -127,9 +133,25 @@ void EscalaLabProcessor::refreshPlayback()
 {
     auto p = MelodyGenerator::applyFeel (getPattern(), params.getRawParameterValue ("swing")->load(),
                                          params.getRawParameterValue ("humanize")->load());
-    if (params.getRawParameterValue ("chords")->load() < 0.5f) p.chords.clear();
+    for (int i = 0; i < Pattern::numLayers; ++i)
+        if (! isLayerOn (i)) p.layer (i).clear();
+    playPatternStyle = p.styleId;
     const juce::SpinLock::ScopedLockType sl (lock);
     playPattern = std::move (p);
+    ++playVersion;
+}
+
+bool EscalaLabProcessor::isLayerOn (int layer) const
+{
+    if (auto* v = params.getRawParameterValue (layerParamId (layer))) return v->load() > 0.5f;
+    return true;
+}
+
+void EscalaLabProcessor::setLayerOn (int layer, bool on)
+{
+    if (auto* prm = params.getParameter (layerParamId (layer)))
+        prm->setValueNotifyingHost (on ? 1.0f : 0.0f);
+    refreshPlayback();
 }
 
 Pattern EscalaLabProcessor::getPlaybackPattern() const
@@ -227,7 +249,7 @@ juce::File EscalaLabProcessor::exportMidiToTempFile (int what)
     juce::String name = "MonoBoy_" + Scales::shortNoteName (getRoot() + 12).dropLastCharacters (1) + "_"
                         + juce::String (Scales::all()[(size_t) getScale1()].name).removeCharacters (" ()")
                         + "_v" + juce::String (getSelectedVariation() + 1)
-                        + (what == 1 ? "_melodia" : what == 2 ? "_acordes" : "") + ".mid";
+                        + (what == 1 ? "_melodia" : what == 2 ? "_acordes" : what == 3 ? "_bajo" : what == 4 ? "_arpegio" : "") + ".mid";
     const auto file = dir.getChildFile (name);
     if (MelodyGenerator::writeMidiFile (getPlaybackPattern(), getEffectiveBpm(), file, what))
         return file;
@@ -264,7 +286,7 @@ void EscalaLabProcessor::applySongRhythm (const SongAnalysis& a)
 // ---------- Reproducción ----------
 void EscalaLabProcessor::allNotesOff (juce::MidiBuffer& out, int sample)
 {
-    for (int ch = 0; ch < 2; ++ch)
+    for (int ch = 0; ch < Pattern::numLayers; ++ch)
         for (int n = 0; n < 128; ++n)
             if (activeNotes[(size_t) ch][(size_t) n])
             {
@@ -290,10 +312,10 @@ void EscalaLabProcessor::renderRange (double from, double to, int startSample, d
 
         auto toSample = [&] (double pos) { return base + (int) ((pos - a) * samplesPerStep); };
 
-        // canal 1 = melodía, canal 2 = acordes
-        for (int ch = 0; ch < 2; ++ch)
+        // canal 1 = melodía, 2 = acordes, 3 = bajo, 4 = arpegio
+        for (int ch = 0; ch < Pattern::numLayers; ++ch)
         {
-            const auto& list = ch == 0 ? p.notes : p.chords;
+            const auto& list = p.layer (ch);
             auto& active = activeNotes[(size_t) ch];
             for (const auto& n : list)
             {
@@ -311,7 +333,7 @@ void EscalaLabProcessor::renderRange (double from, double to, int startSample, d
                     const int s = toSample (n.start);
                     if (active[(size_t) n.pitch])
                         out.addEvent (juce::MidiMessage::noteOff (ch + 1, n.pitch), s);
-                    out.addEvent (juce::MidiMessage::noteOn (ch + 1, n.pitch, (juce::uint8) (ch == 0 ? n.velocity : n.velocity * 3 / 4)), s);
+                    out.addEvent (juce::MidiMessage::noteOn (ch + 1, n.pitch, (juce::uint8) ((ch == 0 || ch == 2) ? n.velocity : n.velocity * 3 / 4)), s);
                     active[(size_t) n.pitch] = true;
                 }
             }
@@ -327,6 +349,12 @@ void EscalaLabProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     juce::ScopedNoDenormals noDenormals;
     buffer.clear();
     soundPreset = (int) params.getRawParameterValue ("sound")->load();
+    {
+        // la capa de bajo suena con un bajo: el elegido si ya es bajo, si no un 808 o bajo synth según el estilo
+        const int st = playPatternStyle.load();
+        bassSound = Sounds::isBass (soundPreset.load()) ? soundPreset.load()
+                  : ((st == Styles::Trap || st == Styles::HipHop || st == Styles::Libre) ? (int) Sounds::Bajo808 : (int) Sounds::BajoSynth);
+    }
     const int numSamples = buffer.getNumSamples();
 
     bool hostPlaying = false;
@@ -349,17 +377,20 @@ void EscalaLabProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     const double samplesPerStep = getSampleRate() * 60.0 / juce::jmax (20.0, bpmNow) / 4.0;
     const double stepsThisBlock = numSamples / samplesPerStep;
 
-    juce::MidiBuffer generated;
-    Pattern p;
-    bool gotPattern = false;
+    // Copia el patrón solo cuando cambia (así el audio no pide memoria en cada bloque).
+    generated.clear();
+    bool gotPattern = audioPatternVersion == playVersion.load();
+    if (! gotPattern)
     {
         const juce::SpinLock::ScopedTryLockType tl (lock);
         if (tl.isLocked())
         {
-            p = playPattern;
+            audioPattern = playPattern;
+            audioPatternVersion = playVersion.load();
             gotPattern = true;
         }
     }
+    const Pattern& p = audioPattern;
 
     const bool playing = hostDrives || previewing.load();
     if (! playing && wasPlaying)
@@ -423,12 +454,14 @@ void EscalaLabProcessor::getStateInformation (juce::MemoryBlock& destData)
         pe->setAttribute ("d", variations[(size_t) v].description);
         pe->setAttribute ("cn", variations[(size_t) v].chordNames);
         pe->setAttribute ("st", variations[(size_t) v].styleId);
-        for (auto& n : variations[(size_t) v].chords)
-        {
-            auto* ce = pe->createNewChildElement ("C");
-            ce->setAttribute ("p", n.pitch); ce->setAttribute ("s", n.start);
-            ce->setAttribute ("l", n.length); ce->setAttribute ("v", n.velocity);
-        }
+        static const char* tags[] = { "N", "C", "B", "A" };
+        for (int l = 1; l < Pattern::numLayers; ++l)
+            for (auto& n : variations[(size_t) v].layer (l))
+            {
+                auto* ce = pe->createNewChildElement (tags[l]);
+                ce->setAttribute ("p", n.pitch); ce->setAttribute ("s", n.start);
+                ce->setAttribute ("l", n.length); ce->setAttribute ("v", n.velocity);
+            }
     }
     copyXmlToBinary (*xml, destData);
 }
@@ -454,9 +487,11 @@ void EscalaLabProcessor::setStateInformation (const void* data, int sizeInBytes)
             pat.description = pe->getStringAttribute ("d");
             pat.chordNames = pe->getStringAttribute ("cn");
             pat.styleId = pe->getIntAttribute ("st");
-            for (auto* ce : pe->getChildWithTagNameIterator ("C"))
-                pat.chords.push_back ({ ce->getIntAttribute ("p"), ce->getDoubleAttribute ("s"),
-                                        ce->getDoubleAttribute ("l"), ce->getIntAttribute ("v", 90) });
+            static const char* tags[] = { "N", "C", "B", "A" };
+            for (int l = 1; l < Pattern::numLayers; ++l)
+                for (auto* ce : pe->getChildWithTagNameIterator (tags[l]))
+                    pat.layer (l).push_back ({ ce->getIntAttribute ("p"), ce->getDoubleAttribute ("s"),
+                                               ce->getDoubleAttribute ("l"), ce->getIntAttribute ("v", 90) });
             for (auto* ne : pe->getChildWithTagNameIterator ("N"))
                 pat.notes.push_back ({ ne->getIntAttribute ("p"), ne->getDoubleAttribute ("s"),
                                        ne->getDoubleAttribute ("l"), ne->getIntAttribute ("v", 100) });
@@ -504,6 +539,15 @@ namespace
         { "Dancehall (Re menor)",            2, 1, 5, Styles::Dancehall, Sounds::Organo, 100, 2, 4, 0.55f, 0.3f, 0.2f, 0.3f, true, "x..x..x...x.x..." },
         { "Corrido tumbado (Mi frigia dom)", 4, 12, -1, Styles::Regional, Sounds::GuitarraAfro, 120, 2, 4, 0.65f, 0.4f, 0.0f, 0.3f, false, "x.xx.xx.x.xx.xx." },
         { "R&B lo-fi (Fa dorica)",           5, 7, -1, Styles::RnB, Sounds::PianoElectrico, 85, 2, 4, 0.4f, 0.35f, 0.5f, 0.4f, true, "x.....x...x....." },
+        { "Dembow dominicano (La menor)",    9, 1, -1, Styles::Dembow, Sounds::Metales, 125, 2, 4, 0.65f, 0.3f, 0.0f, 0.2f, true, "x..x..x.x..x..x." },
+        { "Dembow perreo (Re menor)",        2, 1, 5, Styles::Dembow, Sounds::SynthFunk, 122, 2, 4, 0.6f, 0.25f, 0.0f, 0.25f, true, "x.x.x..x.x.x..x." },
+        { "Hip Hop boom bap (Re menor)",     2, 1, -1, Styles::HipHop, Sounds::PianoBoomBap, 90, 2, 4, 0.45f, 0.35f, 0.55f, 0.35f, true, "x.....x.x......." },
+        { "Rap oscuro (Mi menor arm)",       4, 2, -1, Styles::HipHop, Sounds::Metales, 86, 2, 4, 0.4f, 0.4f, 0.5f, 0.3f, true, "x...x..x..x....." },
+        { "Trap melodico (Si menor)",        11, 1, 5, Styles::Trap, Sounds::PianoElectrico, 145, 2, 4, 0.55f, 0.35f, 0.0f, 0.2f, true, "x..x..x...x.x..." },
+        { "Funk brasileno (Fa# menor)",      6, 1, -1, Styles::FunkBR, Sounds::SynthFunk, 130, 2, 4, 0.6f, 0.3f, 0.0f, 0.2f, true, "x..x..x...x..x.." },
+        { "Funk mandelao (Do# frigia)",      1, 8, -1, Styles::FunkBR, Sounds::Flauta, 130, 2, 4, 0.55f, 0.4f, 0.0f, 0.2f, true, "xx.x..x.xx.x..x." },
+        { "Caribeno soca (Do mayor)",        0, 0, 4, Styles::Caribe, Sounds::SteelPan, 120, 2, 5, 0.65f, 0.3f, 0.2f, 0.3f, true, "x.xx.x.xx.x.x.x." },
+        { "Calypso alegre (Fa mayor)",       5, 0, -1, Styles::Caribe, Sounds::SteelPan, 105, 2, 5, 0.55f, 0.3f, 0.35f, 0.35f, true, "x..x.x.x..x.x.x." },
     };
 }
 

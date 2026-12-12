@@ -4,6 +4,7 @@
 #include "MelodyGenerator.h"
 #include "Scales.h"
 #include "SongAnalyzer.h"
+#include "Sounds.h"
 #include <atomic>
 
 class EscalaLabProcessor : public juce::AudioProcessor,
@@ -69,7 +70,12 @@ public:
     double getEffectiveBpm() const;          // el BPM que usa el plugin ahora mismo
     void togglePreview() { setPreviewing (! isPreviewing()); }
 
-    juce::File exportMidiToTempFile (int what = 0); // para arrastrar a FL Studio (0 todo, 1 melodía, 2 acordes)
+    juce::File exportMidiToTempFile (int what = 0); // para arrastrar a FL Studio (0 todo, 1 melodía, 2 acordes, 3 bajo, 4 arpegio)
+
+    // ---- Capas (escuchar juntas o separadas) ----
+    static juce::String layerParamId (int layer) { return "layer" + juce::String (layer); }
+    bool isLayerOn (int layer) const;
+    void setLayerOn (int layer, bool on);
 
     // ---- Me gusta / no me gusta ----
     void rateVariation (int i, int rating);  // 1 = me gusta, -1 = no me gusta, 0 = nada
@@ -106,6 +112,10 @@ private:
     void handleAsyncUpdate() override { refreshPlayback(); }
     void refreshPlayback();
     Pattern playPattern;                      // lo que suena (protegido por lock)
+    std::atomic<int> playPatternStyle { 0 }, playVersion { 1 };
+    Pattern audioPattern;                     // copia que usa el hilo de audio
+    int audioPatternVersion = 0;
+    juce::MidiBuffer generated;
     std::array<int, 8> ratings {};
     std::vector<int> likedStyles, dislikedStyles;
     std::vector<std::array<bool, 16>> likedRhythms;
@@ -117,7 +127,7 @@ private:
     std::atomic<int> selected { 0 };
     juce::int64 nextSeed = juce::Time::currentTimeMillis();
 
-    std::atomic<int> soundPreset { 0 };
+    std::atomic<int> soundPreset { 0 }, bassSound { Sounds::Bajo808 };
     juce::Synthesiser synth;
     std::atomic<bool> previewing { false };
     bool wasPlaying = false;
@@ -126,7 +136,7 @@ private:
     std::atomic<double> hostBpm { 120.0 };
     std::atomic<bool> hostHasBpm { false };
     std::atomic<bool> resetPreview { true };
-    std::array<std::array<bool, 128>, 2> activeNotes {};
+    std::array<std::array<bool, 128>, Pattern::numLayers> activeNotes {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EscalaLabProcessor)
 };

@@ -79,12 +79,26 @@ SongPanel::SongPanel (EscalaLabProcessor& p) : proc (p)
     };
     closeButton.onClick = [this] { if (onClose) onClose(); };
 
+    layersButton.setColour (juce::TextButton::buttonColourId, Theme::accent1);
+    layersButton.setTooltip ("Saca melodia, acordes, bajo y arreglos de la cancion y los pone en el piano roll, cada uno en su capa. Ahi los escuchas juntos o separados.");
+    layersButton.onClick = [this] { startLayers(); };
+    partLabel.setText ("Parte:", juce::dontSendNotification);
+    partLabel.setColour (juce::Label::textColourId, Theme::textDim);
+    partBox.setTooltip ("Que parte de la cancion pasar al piano roll");
+    lengthBox.addItemList ({ "4 compases", "8 compases", "16 compases" }, 1);
+    lengthBox.setSelectedId (2, juce::dontSendNotification);
+    lengthBox.onChange = [this] { refreshPartBox(); };
+    layersStatus.setColour (juce::Label::textColourId, Theme::accentBoth);
+    layersStatus.setFont (juce::FontOptions (12.0f));
+    layersStatus.setJustificationType (juce::Justification::topLeft);
+
     appliedLabel.setColour (juce::Label::textColourId, Theme::accentBoth);
     appliedLabel.setFont (juce::FontOptions (12.0f));
 
     for (auto* c : std::initializer_list<juce::Component*> { &useAllButton, &useKeyButton, &useBpmButton, &useRhythmButton, &anotherButton, &swapButton,
                                                              &folderButton, &cancelButton, &closeButton, &drumsChip, &bassChip, &melodicChip, &appliedLabel,
-                                                             &vocalsChip, &instChip, &stopStemsButton, &voiceMidiButton, &separateButton })
+                                                             &vocalsChip, &instChip, &stopStemsButton, &voiceMidiButton, &separateButton,
+                                                             &layersButton, &partBox, &lengthBox, &partLabel, &layersStatus })
         addChildComponent (c);
 
     closeButton.setVisible (true);
@@ -93,6 +107,7 @@ SongPanel::SongPanel (EscalaLabProcessor& p) : proc (p)
 
 SongPanel::~SongPanel()
 {
+    if (layersCancel) *layersCancel = true;
     stopTimer();
     job.reset();
 }
@@ -113,7 +128,12 @@ void SongPanel::updateVisibility()
     separateButton.setVisible (hasResult && ! isSeparating() && ! an0.stemsReady);
     separateButton.setButtonText (AiSeparator::isAvailable() ? "Separar pistas con IA" : "Separar pistas");
     voiceMidiButton.setVisible (hasResult && an0.stemsReady);
-    voiceMidiButton.setButtonText (an0.aiStems ? "Melodia de la voz al piano roll" : "Melodia (sin IA) al piano roll");
+    voiceMidiButton.setButtonText (an0.aiStems ? "Solo la voz al piano roll" : "Melodia (sin IA) al piano roll");
+    for (auto* c : std::initializer_list<juce::Component*> { &layersButton, &partBox, &lengthBox, &partLabel, &layersStatus })
+        c->setVisible (hasResult && an0.stemsReady);
+    layersButton.setEnabled (! layersWorking);
+    layersButton.setButtonText (layersWorking ? "Sacando las capas..." : "Todo en capas al piano roll");
+    if (hasResult && an0.stemsReady && partBox.getNumItems() == 0) refreshPartBox();
     folderButton.setVisible (hasResult && an0.stemsReady);
     anotherButton.setVisible (hasResult || hasError);
     cancelButton.setVisible (busy);
@@ -150,6 +170,8 @@ void SongPanel::startAnalysis (const juce::File& f)
     job.reset(); // si estaba separando otra, la detenemos
     stemsMode = false;
     songFile = f;
+    partBox.clear (juce::dontSendNotification);
+    layersStatus.setText ({}, juce::dontSendNotification);
     analyzingName = f.getFileName();
     shownProgress = 0.0f;
     shownStemProgress = 0.0f;
@@ -174,12 +196,74 @@ void SongPanel::finished (SongAnalysis r)
     repaint();
 }
 
+void SongPanel::refreshPartBox()
+{
+    const auto& an = proc.lastAnalysis;
+    const int bars = lengthBox.getSelectedId() == 1 ? 4 : (lengthBox.getSelectedId() == 3 ? 16 : 8);
+    const int total = SongLayers::totalBars (an);
+    const double bs = 240.0 / juce::jmax (40.0, an.bpm);
+    partBox.clear (juce::dontSendNotification);
+    partBox.addItem ("La parte mas fuerte (auto)", 1);
+    for (int b = 0, id = 2; b < total; b += 4, ++id)
+    {
+        const int sec = (int) (an.firstBeatSeconds + b * bs);
+        partBox.addItem ("Compas " + juce::String (b + 1) + " a " + juce::String (juce::jmin (total, b + bars))
+                         + "  (" + juce::String (sec / 60) + ":" + juce::String (sec % 60).paddedLeft ('0', 2) + ")", id);
+    }
+    partBox.setSelectedId (1, juce::dontSendNotification);
+}
+
+void SongPanel::startLayers()
+{
+    if (layersWorking || ! proc.lastAnalysis.stemsReady) return;
+    LayerOptions opt;
+    opt.bars = lengthBox.getSelectedId() == 1 ? 4 : (lengthBox.getSelectedId() == 3 ? 16 : 8);
+    opt.startBar = partBox.getSelectedId() <= 1 ? -1 : (partBox.getSelectedId() - 2) * 4;
+    layersWorking = true;
+    layersStatus.setText ("Escuchando la cancion para sacar melodia, acordes, bajo y arreglos...", juce::dontSendNotification);
+    updateVisibility();
+
+    layersCancel = std::make_shared<std::atomic<bool>> (false);
+    auto cancel = layersCancel;
+    const auto analysis = proc.lastAnalysis;
+    juce::Component::SafePointer<SongPanel> safe (this);
+    juce::Thread::launch ([analysis, opt, cancel, safe]
+    {
+        auto r = SongLayers::transcribe (analysis, opt, [cancel] { return cancel->load(); });
+        if (cancel->load()) return;
+        juce::MessageManager::callAsync ([safe, r] { if (safe != nullptr) safe->layersFinished (r); });
+    });
+}
+
+void SongPanel::layersFinished (LayerResult r)
+{
+    layersWorking = false;
+    if (! r.ok)
+    {
+        layersStatus.setText (r.error, juce::dontSendNotification);
+        updateVisibility();
+        return;
+    }
+    // tonalidad y BPM de la canción, y las capas al piano roll
+    proc.applySongKey (proc.lastAnalysis);
+    proc.applySongBpm (proc.lastAnalysis);
+    proc.setPattern (r.pattern);
+    for (int i = 0; i < Pattern::numLayers; ++i) proc.setLayerOn (i, true);
+    layersStatus.setText ("Listo (compases " + juce::String (r.startBar + 1) + "-" + juce::String (r.startBar + r.pattern.lengthSteps / 16) + "). "
+                          + r.summary + "\nEn el piano roll: prende o apaga cada capa, o clic derecho para escuchar solo una.",
+                          juce::dontSendNotification);
+    updateVisibility();
+    if (onLayersPasted) onLayersPasted();
+}
+
 void SongPanel::stemsFinished (SongAnalysis r)
 {
     auto& an = proc.lastAnalysis;
     an.drums = r.drums; an.bass = r.bass; an.melodic = r.melodic;
     an.vocals = r.vocals; an.instrumental = r.instrumental;
     an.aiStems = r.aiStems; an.stemsReady = r.stemsReady; an.stemsError = r.stemsError;
+    partBox.clear (juce::dontSendNotification);
+    layersStatus.setText ({}, juce::dontSendNotification);
     job.reset();
     stemsMode = false;
     stopTimer();
@@ -431,8 +515,13 @@ void SongPanel::resized()
     stopStemsButton.setBounds (getWidth() - 120, 334, 96, 30);
     separateButton.setBounds (rx, 310, juce::jmin (rw, 260), 40);
 
-    voiceMidiButton.setBounds (rx, 360, juce::jmin (rw, 300), 40);
-    folderButton.setBounds (rx, 410, 130, 32);
-    anotherButton.setBounds (rx + 140, 410, 130, 32);
+    voiceMidiButton.setBounds (rx, 360, 210, 40);
+    layersButton.setBounds (rx + 216, 360, rw - 216, 40);
+    partLabel.setBounds (rx, 408, 46, 28);
+    partBox.setBounds (rx + 46, 408, juce::jmax (160, rw - 46 - 130), 28);
+    lengthBox.setBounds (rx + rw - 122, 408, 122, 28);
+    layersStatus.setBounds (rx, 440, rw, 46);
+    folderButton.setBounds (rx, 494, 130, 32);
+    anotherButton.setBounds (rx + 140, 494, 130, 32);
     if (! proc.lastAnalysis.ok) anotherButton.setBounds (getWidth() / 2 - 65, getHeight() - 46, 130, 32);
 }

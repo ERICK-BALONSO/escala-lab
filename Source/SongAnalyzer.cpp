@@ -268,6 +268,9 @@ SongAnalysis SongAnalyzer::analyze (const juce::File& file, std::atomic<float>& 
             if (s > bestBarSum) { bestBarSum = s; bestBar = bestPhase + b * beat; }
         }
 
+        res.firstBeatSeconds = (bestBar * hop + N * 0.5) / analysisRate;
+        while (res.firstBeatSeconds - 4.0 * beat * hop / analysisRate >= 0.0) res.firstBeatSeconds -= 4.0 * beat * hop / analysisRate;
+
         std::array<double, 16> avg {}; std::array<int, 16> cnt {};
         for (double p = bestBar; p + 16 * step < env.size(); p += 16 * step)
         {

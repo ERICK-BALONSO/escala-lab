@@ -4,6 +4,7 @@
 #include "../Source/AiSeparator.h"
 #include "../Source/PluginProcessor.h"
 #include "../Source/SongAnalyzer.h"
+#include "../Source/SongLayers.h"
 #include <iostream>
 #include <cstdio>
 #include <set>
@@ -151,7 +152,57 @@ int main (int argc, char** argv)
         check (allIn, "los acordes usan solo notas de la escala");
         auto f = p.exportMidiToTempFile (0);
         juce::MidiFile mf; { juce::FileInputStream in (f); mf.readFrom (in); }
-        check (mf.getNumTracks() == 2, "el MIDI trae 2 pistas (melodia y acordes)");
+        check (mf.getNumTracks() == 4, "el MIDI trae 4 pistas (melodia, acordes, bajo, arpegio)");
+        {
+            auto f3 = p.exportMidiToTempFile (3);
+            juce::MidiFile mf3; { juce::FileInputStream in (f3); mf3.readFrom (in); }
+            check (mf3.getNumTracks() == 1 && f3.getFileName().contains ("_bajo"), "se puede exportar solo el bajo");
+        }
+        // capas: bajo y arpegio en todos los estilos, en la escala, y el bajo abajo
+        {
+            bool layersOk = true, bassLow = true; juce::String dembow;
+            for (int st = 0; st < Styles::numStyles; ++st)
+            {
+                p.params.getParameter ("style")->setValueNotifyingHost (p.params.getParameter ("style")->convertTo0to1 ((float) st));
+                p.generateVariations();
+                const auto pat = p.getPattern();
+                const auto mask = p.getCombinedMask();
+                layersOk &= ! pat.bass.empty() && ! pat.arp.empty();
+                for (int l = 2; l < 4; ++l) for (auto& n : pat.layer (l)) layersOk &= mask[(size_t) (n.pitch % 12)] && n.start + n.length <= pat.lengthSteps + 0.001;
+                for (auto& n : pat.bass) bassLow &= n.pitch >= 36 && n.pitch < 62;
+                if (st == Styles::Dembow) dembow = pat.description;
+            }
+            std::cout << "     " << dembow << "\n";
+            check (layersOk, "todos los estilos traen bajo y arpegio en la escala");
+            check (bassLow, "el bajo va abajo (y se ve en el piano roll)");
+            check (Styles::names().contains ("Dembow") && Styles::names().contains ("Hip Hop / Rap")
+                   && Styles::names().contains ("Funk brasileno") && Styles::names()[Styles::sorpresa] == "Sorpresa (mezcla)", "estilos nuevos en la lista");
+        }
+        // apagar una capa: no suena ni sale por MIDI; las demás siguen
+        {
+            auto countCh = [&] (int ch)
+            {
+                int c = 0;
+                p.setPreviewing (false);
+                { juce::AudioBuffer<float> b (2, 512); for (int k = 0; k < 3; ++k) { juce::MidiBuffer mb; p.processBlock (b, mb); } }
+                p.setPreviewing (true);
+                juce::AudioBuffer<float> b (2, 512);
+                for (int k = 0; k < 400; ++k)
+                {
+                    juce::MidiBuffer mb; p.processBlock (b, mb);
+                    for (const auto m : mb) if (m.getMessage().isNoteOn() && m.getMessage().getChannel() == ch) ++c;
+                }
+                p.setPreviewing (false);
+                return c;
+            };
+            p.generateVariations();
+            const int bassOn = countCh (3);
+            p.setLayerOn (2, false);
+            const int bassOff = countCh (3), melWhileBassOff = countCh (1);
+            p.setLayerOn (2, true);
+            std::cout << "     notas del bajo: prendido " << bassOn << ", apagado " << bassOff << ", melodia " << melWhileBassOff << "\n";
+            check (bassOn > 0 && bassOff == 0 && melWhileBassOff > 0, "apagar el bajo lo calla (y la melodia sigue)");
+        }
         auto f2 = p.exportMidiToTempFile (2);
         juce::MidiFile mf2; { juce::FileInputStream in (f2); mf2.readFrom (in); }
         check (mf2.getNumTracks() == 1, "se puede exportar solo acordes");
@@ -206,7 +257,7 @@ int main (int argc, char** argv)
     {
         bool allOk = true;
         juce::AudioBuffer<float> b2 (2, 512);
-        for (int snd = 0; snd < 11; ++snd)
+        for (int snd = 0; snd < Sounds::numSounds; ++snd)
         {
             p.params.getParameter ("sound")->setValueNotifyingHost (p.params.getParameter ("sound")->convertTo0to1 ((float) snd));
             float peak = 0; double sum = 0; int cnt = 0; bool finite = true;
@@ -222,7 +273,7 @@ int main (int argc, char** argv)
             std::cout << "     sonido " << snd << ": pico " << peak << ", rms " << rms << "\n";
             allOk &= finite && peak > 0.02f && peak < 1.0f;
         }
-        check (allOk, "los 11 sonidos suenan bien (sin saturar ni quedarse mudos)");
+        check (allOk, "todos los sonidos suenan bien (sin saturar ni quedarse mudos)");
     }
 
 
@@ -286,7 +337,7 @@ int main (int argc, char** argv)
         p.params.getParameter ("chords")->setValueNotifyingHost (1.0f);
         p.generateVariations();
         double worst = 0;
-        for (int snd = 0; snd < 11; ++snd)
+        for (int snd = 0; snd < Sounds::numSounds; ++snd)
         {
             p.params.getParameter ("sound")->setValueNotifyingHost (p.params.getParameter ("sound")->convertTo0to1 ((float) snd));
             p.setPreviewing (true);
@@ -418,6 +469,83 @@ int main (int argc, char** argv)
         check (std::abs (res.bpm - parts[3].getDoubleValue()) < 1.5, "BPM correcto");
         check (res.drums.existsAsFile() && res.bass.existsAsFile() && res.melodic.existsAsFile(), "se crearon las 3 pistas separadas");
         if (res.drums.existsAsFile()) std::cout << "     " << res.drums.getParentDirectory().getFullPathName() << "\n";
+    }
+
+    // Canción a capas: una canción sintética con voz, bajo y acordes conocidos (La menor, 120 BPM)
+    {
+        const double sr = 44100.0, bpm = 120.0, barSec = 2.0;
+        const int bars = 8, n = (int) (bars * barSec * sr);
+        const int prog[4][3] = { { 57, 60, 64 }, { 53, 57, 60 }, { 48, 52, 55 }, { 55, 59, 62 } }; // Am F C G
+        const int bassRoot[4] = { 45, 41, 48, 43 };
+        const int mel[8] = { 69, 72, 71, 69, 67, 64, 67, 69 };   // una nota por medio compás... cada 1 s
+        juce::AudioBuffer<float> voc (1, n), bas (1, n), oth (1, n);
+        auto hz = [] (double m) { return 440.0 * std::pow (2.0, (m - 69.0) / 12.0); };
+        double pv = 0, pb = 0, po[3] = {};
+        for (int i = 0; i < n; ++i)
+        {
+            const double t = i / sr;
+            const int bar = (int) (t / barSec), c = bar % 4;
+            const double inNote = std::fmod (t, 1.0);
+            const float env = (float) juce::jmin (1.0, inNote / 0.02) * (inNote < 0.85 ? 1.0f : 0.0f);
+            const int m = mel[(int) t % 8];
+            pv += hz (m) / sr;  voc.setSample (0, i, 0.4f * env * (float) (std::sin (2 * juce::MathConstants<double>::pi * pv) + 0.3 * std::sin (4 * juce::MathConstants<double>::pi * pv)));
+            const double inBeat = std::fmod (t, 0.5);
+            pb += hz (bassRoot[c]) / sr; bas.setSample (0, i, 0.5f * (float) juce::jmin (1.0, inBeat / 0.01) * (float) std::exp (-inBeat * 3.0) * (float) std::sin (2 * juce::MathConstants<double>::pi * pb));
+            float o = 0;
+            for (int k = 0; k < 3; ++k) { po[k] += hz (prog[c][k]) / sr; o += (float) (std::sin (2 * juce::MathConstants<double>::pi * po[k]) + 0.4 * std::sin (4 * juce::MathConstants<double>::pi * po[k])); }
+            oth.setSample (0, i, 0.15f * o);
+        }
+        const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("MonoBoyCapas");
+        dir.createDirectory();
+        auto write = [&] (const juce::AudioBuffer<float>& b, const juce::String& name)
+        {
+            auto f = dir.getChildFile (name); f.deleteFile();
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (new juce::FileOutputStream (f), sr, 1, 16, {}, 0));
+            w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+            return f;
+        };
+        SongAnalysis a;
+        a.ok = true; a.stemsReady = true; a.aiStems = true; a.songName = "prueba";
+        a.bpm = bpm; a.firstBeatSeconds = 0.0; a.root = 9; a.minor = true; a.lengthSeconds = bars * barSec;
+        a.vocals = write (voc, "voz.wav"); a.bass = write (bas, "bajo.wav"); a.melodic = write (oth, "otros.wav");
+        LayerOptions opt; opt.startBar = 0; opt.bars = 4;
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        const auto r = SongLayers::transcribe (a, opt);
+        const auto ms = juce::Time::getMillisecondCounterHiRes() - t0;
+        std::cout << "     " << r.summary << "  (" << ms << " ms)\n";
+        check (r.ok && r.pattern.chordNames == "Am - F - C - G", "cancion a capas: encuentra los acordes Am - F - C - G");
+        bool bassOk = ! r.pattern.bass.empty();
+        for (auto& nn : r.pattern.bass) bassOk &= nn.pitch % 12 == bassRoot[juce::jlimit (0, 3, (int) nn.start / 16)] % 12;
+        check (bassOk, "cancion a capas: el bajo toca la raiz de cada acorde");
+        int melOk = 0;
+        for (int k = 0; k < 8; ++k)
+            for (auto& nn : r.pattern.notes) if (std::abs (nn.start - k * 8) < 1.01 && nn.pitch == mel[k]) { ++melOk; break; }
+        check (melOk >= 7, "cancion a capas: la melodia de la voz sale en su lugar");
+        check (r.pattern.lengthSteps == 64, "cancion a capas: 4 compases");
+        check (ms < 5000, "cancion a capas: rapido (menos de 5 s)");
+        auto auto8 = opt; auto8.startBar = -1;
+        check (SongLayers::transcribe (a, auto8).ok, "cancion a capas: parte automatica funciona");
+        // en el plugin
+        p.setPattern (r.pattern);
+        check (p.getPattern().bass.size() == r.pattern.bass.size() && p.getPlaybackPattern().chords.size() == r.pattern.chords.size(), "las capas de la cancion quedan en el plugin");
+        juce::MemoryBlock mb; p.getStateInformation (mb);
+        EscalaLabProcessor p2; p2.setStateInformation (mb.getData(), (int) mb.getSize());
+        check (p2.getPattern().bass.size() == r.pattern.bass.size() && p2.getPattern().arp.size() == r.pattern.arp.size(), "las capas se guardan con el proyecto");
+    }
+
+    // Canción real a capas (opcional): MONOBOY_LAYERS_TEST=archivo
+    if (auto* lf = std::getenv ("MONOBOY_LAYERS_TEST"))
+    {
+        std::atomic<float> prog { 0.0f };
+        auto res = SongAnalyzer::analyze (juce::File (lf), prog, [] { return false; }, true);
+        std::cout << "     " << SongAnalyzer::keyName (res.root, res.minor) << ", " << res.bpm << " BPM, primer tiempo " << res.firstBeatSeconds
+                  << " s, IA " << (int) res.aiStems << ", compases " << SongLayers::totalBars (res) << "\n";
+        LayerOptions o; o.bars = 8;
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        const auto r = SongLayers::transcribe (res, o);
+        std::cout << "     desde compas " << r.startBar + 1 << ": " << r.summary << "  (" << juce::Time::getMillisecondCounterHiRes() - t0 << " ms)\n";
+        check (r.ok, "cancion real a capas");
     }
 
     std::cout << (failures == 0 ? "\nTODO BIEN\n" : "\nHAY FALLAS\n");

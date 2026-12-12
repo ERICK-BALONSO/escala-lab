@@ -9,34 +9,44 @@
 namespace Sounds
 {
     enum Id { Pluck = 0, Campanas, PianoElectrico, Flauta, LeadReggaeton, Bajo808, Marimba, GuitarraAfro,
-              Organo, Pad, BajoSynth, numSounds };
+              Organo, Pad, BajoSynth, SteelPan, Metales, PianoBoomBap, SynthFunk, numSounds };
 
     inline juce::StringArray names()
     {
         return { "Pluck suave", "Campanas (trap, reggaeton)", "Piano electrico (R&B, reggaeton)", "Flauta (drill, trap, afro)",
                  "Lead reggaeton", "808 (trap, drill)", "Marimba / Kalimba (afro, dancehall)", "Guitarra afro (afrobeat)",
-                 "Organo (dancehall)", "Pad (ambiente)", "Bajo synth (reggaeton, dancehall)" };
+                 "Organo (dancehall)", "Pad (ambiente)", "Bajo synth (reggaeton, dancehall)",
+                 "Steel pan (caribeno)", "Metales / Brass (dembow, hip hop)", "Piano boom bap (hip hop, rap)",
+                 "Synth funk (funk brasileno)" };
     }
 
+    inline bool isBass (int id) { return id == Bajo808 || id == BajoSynth; }
+
+    // Canal 3 = capa de bajo: usa su propio sonido de bajo. Los demás canales usan el sonido elegido.
+    static constexpr int bassChannel = 3;
     struct Sound : juce::SynthesiserSound
     {
+        explicit Sound (bool forBass = false) : bass (forBass) {}
         bool appliesToNote (int) override { return true; }
-        bool appliesToChannel (int) override { return true; }
+        bool appliesToChannel (int ch) override { return (ch == bassChannel) == bass; }
+        const bool bass;
     };
 
     class Voice : public juce::SynthesiserVoice
     {
     public:
-        explicit Voice (std::atomic<int>& presetRef) : preset (presetRef) {}
+        Voice (std::atomic<int>& presetRef, std::atomic<int>& bassRef) : preset (presetRef), bassPreset (bassRef) {}
 
         bool canPlaySound (juce::SynthesiserSound* s) override { return dynamic_cast<Sound*> (s) != nullptr; }
 
-        void startNote (int note, float velocity, juce::SynthesiserSound*, int) override
+        void startNote (int note, float velocity, juce::SynthesiserSound* snd, int) override
         {
-            id = juce::jlimit (0, numSounds - 1, preset.load());
+            auto* so = dynamic_cast<Sound*> (snd);
+            const bool bassLayer = so != nullptr && so->bass;
+            id = juce::jlimit (0, numSounds - 1, bassLayer ? bassPreset.load() : preset.load());
             const double sr = getSampleRate();
             int playNote = note;
-            if (id == Bajo808 || id == BajoSynth) playNote -= 12; // los bajos suenan una octava abajo
+            if (isBass (id) && ! bassLayer) playNote -= 12; // los bajos suenan una octava abajo (la capa de bajo ya viene abajo)
             freq = juce::MidiMessage::getMidiNoteInHertz (playNote);
             vel = velocity;
             t = 0.0;
@@ -58,6 +68,10 @@ namespace Sounds
                 case Organo:         a = { 0.01f, 0.1f, 0.9f, 0.08f };    gain = 0.12f; break;
                 case Pad:            a = { 0.35f, 0.6f, 0.8f, 0.9f };     gain = 0.26f; break;
                 case BajoSynth:      a = { 0.003f, 0.35f, 0.65f, 0.1f };  gain = 0.15f; break;
+                case SteelPan:       a = { 0.002f, 1.1f, 0.0f, 0.5f };    gain = 0.24f; break;
+                case Metales:        a = { 0.03f, 0.25f, 0.75f, 0.12f };  gain = 0.10f; break;
+                case PianoBoomBap:   a = { 0.002f, 1.5f, 0.15f, 0.3f };   gain = 0.20f; break;
+                case SynthFunk:      a = { 0.002f, 0.18f, 0.35f, 0.08f }; gain = 0.13f; break;
                 default:             a = { 0.005f, 0.25f, 0.55f, 0.18f }; gain = 0.22f; break;
             }
             adsr.setSampleRate (sr);
@@ -177,6 +191,42 @@ namespace Sounds
                         s = lp2 * 1.6;
                         break;
                     }
+                    case SteelPan: // tambor metálico: parciales un poco inarmónicos
+                    {
+                        s = std::sin (tau * ph[0]) + 0.5 * std::sin (tau * ph[1]) * std::exp (-t * 4.0)
+                            + 0.3 * std::sin (tau * ph[2]) * std::exp (-t * 9.0);
+                        s *= 1.0 + 0.06 * std::sin (tau * 7.0 * t);
+                        advance (1, f * 2.0 * 1.004, dt); advance (2, f * 2.98, dt);
+                        break;
+                    }
+                    case Metales: // sierras con filtro que se abre (soplido)
+                    {
+                        auto saw = [] (double p) { return 2.0 * (p - std::floor (p)) - 1.0; };
+                        s = saw (ph[0]) + saw (ph[1]);
+                        advance (1, f * 1.003, dt);
+                        const float cut = (float) juce::jlimit (0.03, 0.45, 0.04 + 0.4 * (1.0 - std::exp (-t * 18.0)) - 0.12 * (1.0 - std::exp (-t * 3.0)));
+                        lp += cut * ((float) s - lp); lp2 += cut * (lp - lp2);
+                        s = lp2 * 1.4;
+                        break;
+                    }
+                    case PianoBoomBap: // piano sencillo y opaco, como de sample viejo
+                    {
+                        s = std::sin (tau * ph[0]) + 0.45 * std::sin (2.0 * tau * ph[0]) * std::exp (-t * 3.0)
+                            + 0.2 * std::sin (3.0 * tau * ph[0]) * std::exp (-t * 6.0) + 0.12 * std::sin (tau * ph[1]) * std::exp (-t * 2.0);
+                        advance (1, f * 1.002, dt);
+                        lp += 0.25f * ((float) s - lp);
+                        s = lp;
+                        break;
+                    }
+                    case SynthFunk: // cuadrada con golpe de tono, corta
+                    {
+                        f *= 1.0 + 0.06 * std::exp (-t * 60.0);
+                        s = (ph[0] - std::floor (ph[0])) < 0.35 ? 1.0 : -1.0;
+                        const float cut = (float) juce::jlimit (0.06, 0.7, 0.1 + 0.6 * std::exp (-t * 12.0));
+                        lp += cut * ((float) s - lp);
+                        s = lp;
+                        break;
+                    }
                     default: break;
                 }
 
@@ -193,6 +243,7 @@ namespace Sounds
         void advance (int k, double f, double dt) { ph[k] += f * dt; ph[k] -= std::floor (ph[k]); }
 
         std::atomic<int>& preset;
+        std::atomic<int>& bassPreset;
         int id = 0;
         double freq = 440.0, t = 0.0, ph[3] {};
         float vel = 1.0f, gain = 0.2f, lp = 0.0f, lp2 = 0.0f, noiseLp = 0.0f;

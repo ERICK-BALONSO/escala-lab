@@ -2,6 +2,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "PluginProcessor.h"
 #include "SongAnalyzer.h"
+#include "SongLayers.h"
 
 // Una pista separada (batería, bajo, melodía) que puedes arrastrar a FL Studio.
 class StemChip : public juce::Component
@@ -42,6 +43,7 @@ public:
 
     std::function<void()> onClose;
     std::function<void (juce::File)> onMelodyFromFile; // "pasar la melodía de la voz al piano roll"
+    std::function<void()> onLayersPasted;              // ya se pusieron las capas en el piano roll
 
 private:
     void timerCallback() override;
@@ -68,4 +70,14 @@ private:
              bassChip { "Bajo", juce::Colour (0xffffa451) },
              melodicChip { "Melodia y acordes", juce::Colour (0xff6ee7f0) };
     juce::Label appliedLabel;
+
+    // ---- Canción a capas del piano roll ----
+    juce::TextButton layersButton { "Todo en capas al piano roll" };
+    juce::ComboBox partBox, lengthBox;
+    juce::Label partLabel, layersStatus;
+    std::shared_ptr<std::atomic<bool>> layersCancel;
+    bool layersWorking = false;
+    void refreshPartBox();
+    void startLayers();
+    void layersFinished (LayerResult r);
 };

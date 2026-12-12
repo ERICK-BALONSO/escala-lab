@@ -38,6 +38,25 @@ private:
     bool dragging = false, hover = false;
 };
 
+// Botón de una capa (melodía, acordes, bajo, arpegio):
+// clic = prender / apagar, clic derecho = escuchar solo esa, arrastrar = MIDI de esa capa a FL.
+class LayerButton : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    LayerButton (EscalaLabProcessor& p, int layerIndex) : proc (p), layer (layerIndex) {}
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override { moved = false; }
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseEnter (const juce::MouseEvent&) override { hover = true; repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { hover = false; repaint(); }
+    int count = 0;              // notas en esta capa (para mostrar si está vacía)
+private:
+    EscalaLabProcessor& proc;
+    int layer = 0;
+    bool hover = false, moved = false, dragging = false;
+};
+
 // Pantalla de inicio con el logo (se desvanece sola).
 class SplashScreen : public juce::Component, private juce::Timer
 {
@@ -131,8 +150,10 @@ private:
     PianoRoll roll;
     juce::Viewport rollViewport;
     DragZone dragZone { proc, 0, juce::String::fromUTF8 ("\xe2\x86\x97  Arrastra a FL Studio (MIDI)") };
-    DragZone melodyDrag { proc, 1, "Solo melodia" };
-    DragZone chordsDrag { proc, 2, "Solo acordes" };
+    LayerButton layerButtons[Pattern::numLayers] { { proc, 0 }, { proc, 1 }, { proc, 2 }, { proc, 3 } };
+    juce::TextButton allLayersButton { "Todas" };
+    juce::Label layersLabel, layersHint;
+    void updateLayerButtons();
     std::unique_ptr<SplashScreen> splash;
     juce::Label tipLabel;
 

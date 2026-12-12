@@ -44,6 +44,14 @@ namespace
                                     Short, 0.05f, 0.30f, false, 0.0f, 0 },
             { "Afrobeat",           { "x..x..x...x..x..", "x.x..x.x..x.x...", "..x.x..x.x..x.x.", "x...x.x..x.x..x.", "x.x...x.x.x...x." },
                                     Legato, 0.0f, 0.20f, false, 0.0f, 1 },
+            { "Dembow",             { "x..x..x.x..x..x.", "x.x.x..x.x.x..x.", "..x..x..x.x..x..", "xx.x.x..xx.x.x..", "x..x.x.x..x.x.x." },
+                                    Short, 0.05f, 0.40f, false, 0.05f, 0 },
+            { "Hip Hop / Rap",      { "x.....x.x.......", "x...x..x..x.....", "x.x...x...x.x...", "..x.x...x.....x.", "x......xx...x..." },
+                                    Legato, 0.1f, 0.15f, false, 0.0f, 0 },
+            { "Funk brasileno",     { "x..x..x...x..x..", "x.x..x.x..x..x..", "xx.x..x.xx.x..x.", "x..x..x.x.x.x...", "x.xx..x.x.xx..x." },
+                                    Short, 0.1f, 0.40f, false, 0.15f, 0 },
+            { "Caribeno (soca, calypso)", { "x.xx.x.xx.x.x.x.", "x..x.x.x..x.x.x.", ".x.x.xx..x.x.xx.", "x.x.x..x.x.x..x.", "x..x..x.x.x.x.x." },
+                                    Short, 0.0f, 0.20f, false, 0.0f, 1 },
         };
         return s;
     }
@@ -278,6 +286,13 @@ namespace
         static const std::vector<std::vector<int>> trapMin = { { 0, 5, 6, 4 }, { 0, 0, 5, 5 }, { 0, 3, 5, 4 }, { 0, 1, 0, 6 } };
         static const std::vector<std::vector<int>> afroMaj = { { 1, 4, 0, 0 }, { 0, 5, 3, 4 }, { 3, 4, 2, 5 }, { 0, 3, 1, 4 } };
         static const std::vector<std::vector<int>> rnb = { { 1, 4, 0, 5 }, { 3, 2, 1, 0 }, { 0, 5, 1, 4 } };
+        static const std::vector<std::vector<int>> dembowMin = { { 0, 5, 2, 6 }, { 0, 6, 5, 6 }, { 0, 3, 4, 0 }, { 0, 5, 6, 4 } };
+        static const std::vector<std::vector<int>> hiphopMin = { { 0, 5, 0, 5 }, { 0, 3, 6, 5 }, { 0, 6, 5, 4 }, { 0, 3, 0, 4 } };
+        static const std::vector<std::vector<int>> hiphopMaj = { { 1, 4, 0, 5 }, { 0, 5, 3, 4 }, { 3, 4, 0, 0 } };
+        static const std::vector<std::vector<int>> funkMin = { { 0, 0, 5, 6 }, { 0, 3, 0, 4 }, { 0, 6, 0, 6 }, { 0, 5, 3, 4 } };
+        static const std::vector<std::vector<int>> funkMaj = { { 0, 4, 0, 4 }, { 0, 3, 4, 4 }, { 0, 5, 3, 4 } };
+        static const std::vector<std::vector<int>> caribeMaj = { { 0, 3, 4, 0 }, { 0, 4, 0, 4 }, { 0, 3, 0, 4 }, { 0, 5, 3, 4 } };
+        static const std::vector<std::vector<int>> caribeMin = { { 0, 3, 4, 0 }, { 0, 6, 5, 4 }, { 0, 5, 3, 4 } };
 
         switch (style)
         {
@@ -285,6 +300,10 @@ namespace
             case Styles::Trap: case Styles::Electronica:    return minor ? trapMin : majorGeneric;
             case Styles::Afrobeat:                          return minor ? reggaetonMin : afroMaj;
             case Styles::RnB:                               return rnb;
+            case Styles::Dembow:                            return minor ? dembowMin : majorGeneric;
+            case Styles::HipHop:                            return minor ? hiphopMin : hiphopMaj;
+            case Styles::FunkBR:                            return minor ? funkMin : funkMaj;
+            case Styles::Caribe:                            return minor ? caribeMin : caribeMaj;
             default:                                        return minor ? minorGeneric : majorGeneric;
         }
     }
@@ -298,7 +317,44 @@ namespace
             case Styles::Dancehall: return "x--x--x---x--x--";
             case Styles::Afrobeat:  return r.nextBool() ? "x-----x---x-----" : "--x---x---x---x-";
             case Styles::Electronica: return "x---x---x---x---";
+            case Styles::Dembow:    return r.nextBool() ? "x-.x-.x-x-.x-.x-" : "x..x..x.x..x..x.";
+            case Styles::HipHop:    return r.nextBool() ? "x-------x-------" : "x---------------";
+            case Styles::FunkBR:    return "x--x--x---x--x--";
+            case Styles::Caribe:    return r.nextBool() ? "..x-..x-..x-..x-" : "x-.x-.x-x-.x-.x-";
             default:                return "x---------------";
+        }
+    }
+
+    // ritmo del bajo (por compás): 'x' = nota, '-' = se sostiene, '.' = silencio
+    const char* bassRhythmFor (int style, juce::Random& r)
+    {
+        switch (style)
+        {
+            case Styles::Reggaeton: return r.nextBool() ? "x--x----x--x----" : "x-----x-x-------";
+            case Styles::Dembow:    return "x..x..x.x..x..x.";
+            case Styles::Trap:      return r.nextBool() ? "x-------x-----x-" : "x-----x---x-----";
+            case Styles::HipHop:    return r.nextBool() ? "x-----x-x-------" : "x--.x-----x-----";
+            case Styles::Dancehall: return "x--x--x---------";
+            case Styles::Afrobeat:  return r.nextBool() ? "x..x..x...x.x..." : "x-----x---x---x-";
+            case Styles::FunkBR:    return "x--x--x---x--x--";
+            case Styles::Caribe:    return "x--x-.x-x--x-.x-";
+            case Styles::Electronica: return "..x-..x-..x-..x-";
+            case Styles::RnB: case Styles::Balada: return "x-------x---x---";
+            default:                return "x-------x-------";
+        }
+    }
+
+    // Arpegio: forma de recorrer las notas del acorde y cada cuántos pasos suena
+    struct ArpDef { int shape; int every; };   // shape 0 sube, 1 baja, 2 sube y baja, 3 1-5-8-5
+    ArpDef arpFor (int style, juce::Random& r)
+    {
+        switch (style)
+        {
+            case Styles::Trap: case Styles::Electronica: return { r.nextInt (3), 1 };
+            case Styles::Dembow: case Styles::FunkBR:    return { 3, 2 };
+            case Styles::Arpegio:                        return { r.nextInt (4), 1 };
+            case Styles::RnB: case Styles::Balada: case Styles::HipHop: return { 2, 2 };
+            default:                                     return { r.nextInt (4), 2 };
         }
     }
 }
@@ -315,7 +371,9 @@ void MelodyGenerator::addChords (Pattern& p, const GeneratorSettings& s, juce::R
     const auto& progs = progressionsFor (p.styleId, minor);
     const auto& prog = progs[(size_t) r.nextInt ((int) progs.size())];
     const char* rh = chordRhythmFor (p.styleId, r);
-    const bool sevenths = p.styleId == Styles::RnB || p.styleId == Styles::Afrobeat || p.styleId == Styles::Balada;
+    const char* bassRh = bassRhythmFor (p.styleId, r);
+    const auto arp = arpFor (p.styleId, r);
+    const bool sevenths = p.styleId == Styles::RnB || p.styleId == Styles::Afrobeat || p.styleId == Styles::Balada || p.styleId == Styles::HipHop;
     const int n = (int) degrees.size();
     const int base = (s.baseOctave) * 12 + s.root; // una octava abajo de la melodía
 
@@ -354,9 +412,37 @@ void MelodyGenerator::addChords (Pattern& p, const GeneratorSettings& s, juce::R
             while (st + len < stepsPerChord && rh[(st + len) % 16] == '-') ++len;
             for (int t : tones)
                 p.chords.push_back ({ t, (double) (start + st), (double) len, st == 0 ? 92 : 80 });
-            // bajo del acorde una octava abajo, en el primer golpe
-            if (st == 0) p.chords.push_back ({ (base + degrees[(size_t) (deg % n)]) - 12, (double) start, (double) juce::jmin (len, 8), 96 });
         }
+
+        // ---- Bajo: la raíz del acorde (a veces la quinta o la octava) con el ritmo del estilo ----
+        int bassRoot = base + degrees[(size_t) (deg % n)] - 12;
+        while (bassRoot < 36) bassRoot += 12;
+        while (bassRoot > 47) bassRoot -= 12;
+        const int fifth = bassRoot + 7;
+        const bool moves = p.styleId == Styles::Dembow || p.styleId == Styles::Caribe || p.styleId == Styles::Afrobeat
+                           || p.styleId == Styles::FunkBR || p.styleId == Styles::Dancehall;
+        int hit = 0;
+        for (int st = 0; st < stepsPerChord; ++st)
+        {
+            if (bassRh[st % 16] != 'x') continue;
+            int len = 1;
+            while (st + len < stepsPerChord && bassRh[(st + len) % 16] == '-') ++len;
+            int pitch = bassRoot;
+            if (moves && hit > 0 && s.allowed[(size_t) (fifth % 12)] && r.nextFloat() < 0.3f) pitch = fifth;
+            else if (hit > 0 && r.nextFloat() < 0.15f) pitch = bassRoot + 12;
+            p.bass.push_back ({ pitch, (double) (start + st), (double) len, hit == 0 ? 104 : 92 });
+            ++hit;
+        }
+
+        // ---- Arpegio con las notas del acorde, una octava arriba ----
+        std::vector<int> up;
+        for (int t : tones) up.push_back (t + 12);
+        if (arp.shape == 3 && up.size() >= 3) up = { up[0], up[2], up[0] + 12, up[2] };
+        else if (arp.shape == 1) std::reverse (up.begin(), up.end());
+        else if (arp.shape == 2 && up.size() >= 3) { auto down = up; for (int k = (int) down.size() - 2; k > 0; --k) up.push_back (down[(size_t) k]); }
+        int k = 0;
+        for (int st = 0; st < stepsPerChord; st += arp.every)
+            p.arp.push_back ({ up[(size_t) (k++ % (int) up.size())], (double) (start + st), (double) arp.every * 0.9, st % 4 == 0 ? 84 : 70 });
     }
     p.chordNames = nameList.joinIntoString (" - ");
 }
@@ -387,6 +473,8 @@ Pattern MelodyGenerator::applyFeel (const Pattern& in, float swing, float humani
     };
     feel (p.notes, 1);
     feel (p.chords, 2);
+    feel (p.bass, 3);
+    feel (p.arp, 4);
     return p;
 }
 
@@ -540,8 +628,14 @@ bool MelodyGenerator::writeMidiFile (const Pattern& p, double bpm, const juce::F
 
     juce::MidiFile mf;
     mf.setTicksPerQuarterNote (ppq);
-    if (what != 2) mf.addTrack (makeTrack (p.notes, "MonoBoy-Lab Melodia", true));
-    if (what != 1 && ! p.chords.empty()) mf.addTrack (makeTrack (p.chords, "MonoBoy-Lab Acordes", what == 2));
+    bool first = true;
+    for (int l = 0; l < Pattern::numLayers; ++l)
+    {
+        if (what != 0 && what != l + 1) continue;
+        if (l > 0 && p.layer (l).empty()) continue;
+        mf.addTrack (makeTrack (p.layer (l), juce::String ("MonoBoy-Lab ") + Pattern::layerName (l), first));
+        first = false;
+    }
     if (mf.getNumTracks() == 0) return false;
 
     file.deleteFile();

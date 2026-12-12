@@ -75,6 +75,48 @@ void RhythmPad::mouseDrag (const juce::MouseEvent& e)
     repaint();
 }
 
+// ================= LayerButton =================
+void LayerButton::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat().reduced (2.0f);
+    const bool on = proc.isLayerOn (layer);
+    const auto c = Theme::layer (layer);
+    const bool empty = count == 0;
+    Theme::drawPill (g, r, r.getHeight() * 0.45f, false, hover && ! empty, dragging);
+    if (on && ! empty) Theme::drawNeonRim (g, r, r.getHeight() * 0.45f, c, hover ? 0.95f : 0.65f);
+    g.setColour (c.withAlpha (on && ! empty ? 1.0f : 0.3f));
+    g.fillEllipse (r.getX() + 10.0f, r.getCentreY() - 5.0f, 10.0f, 10.0f);
+    g.setColour (empty ? Theme::textDim.withAlpha (0.5f) : (on ? Theme::text : Theme::textDim));
+    g.setFont (juce::FontOptions (13.0f, on ? juce::Font::bold : juce::Font::plain));
+    g.drawText (juce::String (Pattern::layerName (layer)) + (on ? "" : " (off)"),
+                r.withTrimmedLeft (24.0f).toNearestInt(), juce::Justification::centred);
+}
+
+void LayerButton::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragging || e.getDistanceFromDragStart() < 6 || count == 0) return;
+    moved = true;
+    const auto file = proc.exportMidiToTempFile (layer + 1);
+    if (! file.existsAsFile()) return;
+    dragging = true;
+    juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this,
+                                                                [safe = juce::Component::SafePointer<LayerButton> (this)]
+                                                                { if (safe) { safe->dragging = false; safe->repaint(); } });
+}
+
+void LayerButton::mouseUp (const juce::MouseEvent& e)
+{
+    dragging = false;
+    if (moved || ! getLocalBounds().contains (e.getPosition())) { repaint(); return; }
+    if (e.mods.isPopupMenu())
+    {
+        // solo esta capa
+        for (int i = 0; i < Pattern::numLayers; ++i) proc.setLayerOn (i, i == layer);
+    }
+    else proc.setLayerOn (layer, ! proc.isLayerOn (layer));
+    if (auto* parent = getParentComponent()) parent->repaint();
+}
+
 // ================= DragZone =================
 void DragZone::paint (juce::Graphics& g)
 {
@@ -296,7 +338,7 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     addAndMakeVisible (humanizeLabel);
     chordsAtt = std::make_unique<ButtonAttach> (proc.params, "chords", chordsToggle);
     chordsToggle.setColour (juce::ToggleButton::textColourId, Theme::text);
-    chordsToggle.setTooltip ("Genera tambien una progresion de acordes en la misma escala (se ven en verde)");
+    chordsToggle.setTooltip ("Genera tambien acordes (verde), bajo (naranja) y arpegio (rosa) en la misma escala. Prende o apaga cada capa arriba del piano roll.");
     chordsToggle.onClick = [this] { proc.generateVariations(); };
     addAndMakeVisible (chordsToggle);
 
@@ -316,8 +358,24 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
 
     // ---- Arrastrar y MIDI directo ----
     addAndMakeVisible (dragZone);
-    addAndMakeVisible (melodyDrag);
-    addAndMakeVisible (chordsDrag);
+    // ---- Capas ----
+    layersLabel.setText ("Capas:", juce::dontSendNotification);
+    layersLabel.setColour (juce::Label::textColourId, Theme::text);
+    layersLabel.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+    addAndMakeVisible (layersLabel);
+    for (int i = 0; i < Pattern::numLayers; ++i)
+    {
+        layerButtons[i].setTooltip ("Clic: prender o apagar " + juce::String (Pattern::layerName (i)).toLowerCase()
+                                    + ". Clic derecho: escuchar solo esta capa. Arrastrala a FL para llevarte solo esta capa en MIDI.");
+        addAndMakeVisible (layerButtons[i]);
+    }
+    allLayersButton.setTooltip ("Escuchar todas las capas juntas");
+    allLayersButton.onClick = [this] { for (int i = 0; i < Pattern::numLayers; ++i) proc.setLayerOn (i, true); repaint(); };
+    addAndMakeVisible (allLayersButton);
+    layersHint.setText ("clic = prender/apagar  |  clic derecho = solo esa  |  arrastra una capa = su MIDI", juce::dontSendNotification);
+    layersHint.setColour (juce::Label::textColourId, Theme::textDim);
+    layersHint.setFont (juce::FontOptions (11.5f));
+    addAndMakeVisible (layersHint);
     midiHelpButton.setTooltip ("Como mandar las notas directo a otro instrumento de FL, sin arrastrar");
     midiHelpButton.onClick = [this] { showMidiHelp(); };
     addAndMakeVisible (midiHelpButton);
@@ -329,6 +387,11 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     songButton.onClick = [this] { showSongPanel (! songPanel.isVisible()); };
     songPanel.onClose = [this] { showSongPanel (false); };
     songPanel.onMelodyFromFile = [this] (juce::File f) { showVoicePanel (true); voicePanel.loadFile (f, true, proc.lastAnalysis.bpm); };
+    songPanel.onLayersPasted = [this]
+    {
+        juce::Component::SafePointer<EscalaLabEditor> safe (this);
+        juce::Timer::callAfterDelay (1600, [safe] { if (safe != nullptr) safe->showSongPanel (false); });
+    };
     voiceButton.setColour (juce::TextButton::buttonColourId, Theme::accentRoot);
     voiceButton.setTooltip ("Tararea o toca una melodia y la paso al piano roll");
     voiceButton.onClick = [this] { showVoicePanel (! voicePanel.isVisible()); };
@@ -502,23 +565,36 @@ void EscalaLabEditor::resized()
 
     // ---- Piano roll (más grande) ----
     const int bottom = 68;
-    rollViewport.setBounds (12, 290, w - 24, h - 296 - bottom);
+    layersLabel.setBounds (14, 290, 56, 26);
+    int lx = 70;
+    for (auto& b : layerButtons) { b.setBounds (lx, 288, 118, 30); lx += 122; }
+    allLayersButton.setBounds (lx + 4, 290, 64, 26);
+    layersHint.setBounds (lx + 78, 290, w - lx - 90, 26);
+    rollViewport.setBounds (12, 322, w - 24, h - 328 - bottom);
     roll.setSize (rollViewport.getMaximumVisibleWidth(), roll.getTotalHeight());
 
     // ---- Abajo ----
     const int by = h - bottom + 8;
-    const int dragW = w - 24 - 150 - 130 - 130 - 160 - 24 - 136;
+    const int dragW = w - 24 - 150 - 160 - 24 - 136;
     dragZone.setBounds (10, by, dragW, 38);
-    melodyDrag.setBounds (16 + dragW, by, 126, 38);
-    chordsDrag.setBounds (16 + dragW + 130, by, 126, 38);
-    playWithHostToggle.setBounds (16 + dragW + 262, by + 7, 130, 24);
-    midiHelpButton.setBounds (16 + dragW + 396, by, 156, 38);
+    playWithHostToggle.setBounds (16 + dragW + 2, by + 7, 130, 24);
+    midiHelpButton.setBounds (16 + dragW + 136, by, 156, 38);
     saveButton.setBounds (w - 146, by, 136, 38);
     tipLabel.setBounds (10, h - 20, w - 20, 18);
 
     songPanel.setBounds (6, 50, w - 12, h - 56);   // el lector ocupa toda la pantalla
     voicePanel.setBounds (6, 50, w - 12, h - 56);
     if (splash != nullptr) splash->setBounds (getLocalBounds());
+}
+
+void EscalaLabEditor::updateLayerButtons()
+{
+    const auto p = proc.getPattern();
+    for (int i = 0; i < Pattern::numLayers; ++i)
+    {
+        layerButtons[i].count = (int) p.layer (i).size();
+        layerButtons[i].repaint();
+    }
 }
 
 void EscalaLabEditor::refreshPresetBox()
@@ -650,8 +726,7 @@ void EscalaLabEditor::timerCallback()
                     rollViewport.setViewPosition (0, juce::jmax (0, y - view.getHeight() / 2));
             }
         }
-        melodyDrag.repaint();
-        chordsDrag.repaint();
+        updateLayerButtons();
     }
 
     const auto m1 = proc.getScaleMask1(), m2 = proc.getScaleMask2();

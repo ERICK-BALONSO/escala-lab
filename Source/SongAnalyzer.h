@@ -25,6 +25,7 @@ struct SongAnalysis
     std::array<float, 12> chroma {};
 
     double bpm = 120.0;
+    double firstBeatSeconds = 0.0;   // dónde cae el primer "tiempo 1"
     std::array<bool, 16> rhythm {};
 
     juce::File drums, bass, melodic;   // pistas separadas

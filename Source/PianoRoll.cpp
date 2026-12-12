@@ -9,7 +9,6 @@ PianoRoll::PianoRoll (EscalaLabProcessor& p) : proc (p)
 void PianoRoll::refreshFromProcessor()
 {
     pattern = proc.getPattern();
-    showChords = proc.params.getRawParameterValue ("chords")->load() > 0.5f;
     repaint();
 }
 
@@ -122,21 +121,29 @@ void PianoRoll::paint (juce::Graphics& g)
     }
     g.drawImageTransformed (bgCache, juce::AffineTransform::scale (1.0f / scale));
 
-    // ---- Acordes (verdes, detrás de la melodía) ----
-    if (showChords)
-        for (const auto& n : pattern.chords)
+    // ---- Capas de acompañamiento (detrás de la melodía): arpegio, bajo, acordes ----
+    for (int l : { 3, 2, 1 })
+    {
+        const auto& list = pattern.layer (l);
+        if (list.empty()) continue;
+        const bool on = proc.isLayerOn (l);
+        const auto col = Theme::layer (l);
+        for (const auto& n : list)
         {
             if (n.pitch < EscalaLabProcessor::lowestNote || n.pitch > EscalaLabProcessor::highestNote) continue;
             juce::Rectangle<float> r ((float) (keyWidth + n.start * sw) + 1.0f, (float) yForPitch (n.pitch) + 2.0f,
-                                      (float) (n.length * sw) - 2.0f, (float) rowHeight - 5.0f);
-            const bool playing = playhead >= n.start && playhead < n.start + n.length;
-            g.setColour (Theme::neon.withAlpha (playing ? 0.75f : 0.35f));
+                                      juce::jmax (2.0f, (float) (n.length * sw) - 2.0f), (float) rowHeight - 5.0f);
+            const bool playing = on && playhead >= n.start && playhead < n.start + n.length;
+            g.setColour (col.withAlpha (! on ? 0.10f : (playing ? 0.75f : 0.35f)));
             g.fillRoundedRectangle (r, 3.0f);
-            g.setColour (Theme::neon.withAlpha (playing ? 1.0f : 0.7f));
+            g.setColour (col.withAlpha (! on ? 0.25f : (playing ? 1.0f : 0.7f)));
             g.drawRoundedRectangle (r, 3.0f, 0.8f);
         }
+    }
 
     // ---- Notas ----
+    const bool melodyOn = proc.isLayerOn (0);
+    if (! melodyOn) g.beginTransparencyLayer (0.3f);
     for (const auto& n : pattern.notes)
     {
         const bool inScale = m1[(size_t) (n.pitch % 12)] || m2[(size_t) (n.pitch % 12)];
@@ -161,6 +168,7 @@ void PianoRoll::paint (juce::Graphics& g)
         g.setColour (juce::Colours::white.withAlpha (0.55f));
         g.drawRoundedRectangle (r, 4.0f, 0.8f);
     }
+    if (! melodyOn) g.endTransparencyLayer();
 
     // ---- Línea de reproducción ----
     if (playhead >= 0.0)

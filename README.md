@@ -2,6 +2,14 @@
 
 Plugin VST3 para FL Studio (y otros DAW) que te ayuda a hacer melodías sin saber teoría musical.
 
+## Nuevo en 0.9
+
+- Estilos nuevos: Dembow, Hip Hop / Rap, Funk brasileño y Caribeño (soca, calypso).
+- Sonidos nuevos: steel pan, metales / brass, piano boom bap y synth funk.
+- Capas en el piano roll: melodía, acordes, bajo y arpegio, cada una con su color. Clic = prender / apagar, clic derecho = escuchar solo esa, arrastrar = el MIDI de esa capa. Cada capa sale por su propio canal MIDI (1 a 4).
+- Lector de canciones: "Todo en capas al piano roll" saca melodía (voz), acordes, bajo y arreglos de la parte que elijas (o la más fuerte) y los pone en el piano roll.
+- 9 presets nuevos por género.
+
 ## Nuevo en 0.8
 - **Voz a MIDI**: graba tu tarareo (o una guitarra, flauta... una nota a la vez) con el micrófono, o suelta un audio, y las notas aparecen en el piano roll para corregirlas. Acomoda al ritmo (libre, 1/16, 1/8), ajusta a tu escala, cambia de octava y adivina la tonalidad de lo que cantaste.
 - **Separación con IA** (Demucs de Meta, licencia MIT, corre en tu compu con ONNX Runtime): **Voz**, **Instrumental (sin voz)**, **Batería**, **Bajo** y **Melodía y acordes**. Desde el lector, "Melodía de la voz al piano roll" saca lo que canta la voz.
