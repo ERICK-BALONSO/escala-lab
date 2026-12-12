@@ -168,6 +168,8 @@ void SongPanel::finished (SongAnalysis r)
     proc.lastAnalysis = std::move (r);
     job.reset();
     stopTimer();
+    // la separación arranca sola (con poca fuerza para que FL siga sonando bien)
+    if (proc.lastAnalysis.ok) { startStems(); return; }
     updateVisibility();
     repaint();
 }

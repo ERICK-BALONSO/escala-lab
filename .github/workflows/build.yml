@@ -66,6 +66,19 @@ jobs:
           Copy-Item ort/runtimes/win-x64/native/onnxruntime.dll build/IA/monoboy_ort.dll
           Copy-Item ort/LICENSE build/IA/LICENSE-onnxruntime.txt
           Get-ChildItem build/IA
+      - name: Probar la separacion con IA en Windows
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          cmake -B buildtest -DESCALALAB_TESTS=ON -DCMAKE_BUILD_TYPE=Release | Out-Null
+          cmake --build buildtest --config Release --target EscalaLabTests | Select-String -Pattern "error" | Select-Object -First 10
+          python -c "import numpy" 2>$null; if ($LASTEXITCODE -ne 0) { python -m pip install --quiet numpy }
+          python -c "import numpy as np,wave;sr=44100;t=np.arange(sr*12)/sr;x=(0.3*np.sin(2*np.pi*220*t)+0.2*np.sin(2*np.pi*55*t)).astype(np.float32);y=(np.stack([x,x],1)*32767).astype('<i2');w=wave.open('mix.wav','wb');w.setnchannels(2);w.setsampwidth(2);w.setframerate(sr);w.writeframes(y.tobytes());w.close()"
+          $env:MONOBOY_IA_DIR = (Resolve-Path build/IA).Path
+          $env:MONOBOY_AI_TEST = "mix.wav|mix.wav"
+          $exe = Get-ChildItem -Recurse buildtest -Filter EscalaLabTests.exe | Select-Object -First 1
+          & $exe.FullName 2>&1 | Select-String -Pattern "IA:|TODO|HAY|FALLA"
       - name: Crear instalador (.exe)
         if: runner.os == 'Windows'
         shell: pwsh
