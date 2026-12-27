@@ -1,7 +1,7 @@
 ; Paquete OPCIONAL de IA para MonoBoy-Lab (separar la voz y las pistas)
-; Demucs de Meta (MIT) + ONNX Runtime de Microsoft (MIT)
+; Demucs de Meta (MIT) + ONNX Runtime de Microsoft (MIT) + Dettato de KobiMusic (Apache-2.0)
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.0"
+  #define MyAppVersion "1.1.0"
 #endif
 
 [Setup]
@@ -28,7 +28,8 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [Files]
 Source: "..\build\IA\*"; DestDir: "{commonappdata}\MonoBoy-Lab\IA"; Flags: ignoreversion recursesubdirs
+Source: "..\build\IA-MIDI\*"; DestDir: "{commonappdata}\MonoBoy-Lab\IA"; Flags: ignoreversion
 
 [Messages]
-spanish.WelcomeLabel2=Esto agrega la IA a MonoBoy-Lab para separar la voz, la bateria, el bajo y la melodia de tus canciones.%n%nEs opcional: MonoBoy-Lab funciona sin esto. Instala primero MonoBoy-Lab.
-spanish.FinishedLabel=Listo. Abre MonoBoy-Lab: en el lector de canciones ya aparece "Separar pistas con IA".
+spanish.WelcomeLabel2=Esto agrega la IA a MonoBoy-Lab para separar la voz, la bateria, el bajo y la melodia de tus canciones, y para sacar el MIDI de la cancion completa.%n%nEs opcional: MonoBoy-Lab funciona sin esto. Instala primero MonoBoy-Lab.
+spanish.FinishedLabel=Listo. Abre MonoBoy-Lab: en el lector de canciones ya aparecen "Separar pistas con IA" y "Sacar MIDI de toda la cancion".

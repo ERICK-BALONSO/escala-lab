@@ -2,6 +2,11 @@
 
 Plugin VST3 para FL Studio (y otros DAW) que te ayuda a hacer melodías sin saber teoría musical.
 
+## Nuevo en 0.10
+
+- Lector de canciones: **Sacar MIDI de toda la canción** detecta las notas de todos los instrumentos y la batería, y las deja en un `.mid` con una pista por instrumento para arrastrarlo a FL. Necesita el paquete opcional de IA y tarda varios minutos.
+- Usa [Dettato](https://github.com/kobimusic/dettato) de KobiMusic (Apache-2.0) con [dettato.cpp](https://github.com/DamRsn/dettato.cpp). Corre en un programa aparte (`helper/`), con prioridad baja para que FL siga sonando bien.
+
 ## Nuevo en 0.9
 
 - Estilos nuevos: Dembow, Hip Hop / Rap, Funk brasileño y Caribeño (soca, calypso).

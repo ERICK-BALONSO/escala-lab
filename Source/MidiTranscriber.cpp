@@ -26,7 +26,7 @@ namespace
             out = dir.getChildFile (id + ".txt");
             progress = dir.getChildFile (id + ".txt.progreso");
         }
-        ~TempFiles() { audio.deleteFile(); out.deleteFile(); progress.deleteFile(); }
+        ~TempFiles() { audio.deleteFile(); out.deleteFile(); progress.deleteFile(); out.getSiblingFile (out.getFileName() + ".parte").deleteFile(); }
     };
 
     bool writeMono (juce::AudioFormatReader& reader, const juce::File& file, const std::function<bool()>& shouldStop)

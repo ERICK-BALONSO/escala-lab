@@ -79,6 +79,35 @@ jobs:
           $env:MONOBOY_AI_TEST = "mix.wav|mix.wav"
           $exe = Get-ChildItem -Recurse buildtest -Filter EscalaLabTests.exe | Select-Object -First 1
           & $exe.FullName 2>&1 | Select-String -Pattern "IA:|TODO|HAY|FALLA"
+      - name: Guardar el lector de MIDI entre compilaciones
+        if: runner.os == 'Windows'
+        uses: actions/cache@v4
+        id: midicache
+        with:
+          path: build/IA-MIDI
+          key: midi-${{ hashFiles('helper/**', 'tools/fetch_dettato.py') }}
+      - name: Compilar el lector de MIDI (Dettato)
+        if: runner.os == 'Windows' && steps.midicache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          cmake -S helper -B buildmidi
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cmake --build buildmidi --config Release --target monoboy_midi
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          New-Item -ItemType Directory -Force build/IA-MIDI | Out-Null
+          Copy-Item buildmidi/Release/monoboy_midi.exe build/IA-MIDI/
+          Copy-Item buildmidi/LICENSE-*.txt, buildmidi/NOTICE-*.txt build/IA-MIDI/
+          python tools/fetch_dettato.py build/IA-MIDI
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem build/IA-MIDI
+      - name: Probar el lector de MIDI en Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -c "import math,struct;sr=44100;f=[261.63,329.63,392.0,523.25];open('notas.f32','wb').write(b''.join(struct.pack('<f',0.3*math.exp(-3*((i/sr)%1))*sum(math.sin(2*math.pi*f[int(i/sr)%4]*h*i/sr)/h for h in (1,2,3))) for i in range(sr*8)))"
+          $p = Start-Process -FilePath build/IA-MIDI/monoboy_midi.exe -ArgumentList 'build/IA-MIDI/dettato-f16.gguf','notas.f32','44100','notas.txt' -Wait -PassThru -NoNewWindow
+          Get-Content notas.txt
+          if ($p.ExitCode -ne 0 -or -not (Select-String -Path notas.txt -Pattern '^N ' -Quiet)) { Write-Host "El lector de MIDI fallo: $($p.ExitCode)"; exit 1 }
       - name: Crear instalador (.exe)
         if: runner.os == 'Windows'
         shell: pwsh

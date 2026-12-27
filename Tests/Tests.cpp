@@ -598,6 +598,20 @@ int main (int argc, char** argv)
     }
    #endif
 
+    // MIDI de una canción real con el motor de verdad (opcional): MONOBOY_MIDI_TEST="cancion|bpm|primer tiempo|salida.mid"
+    const auto midiTest = juce::StringArray::fromTokens (juce::SystemStats::getEnvironmentVariable ("MONOBOY_MIDI_TEST", {}), "|", "");
+    if (midiTest.size() == 4)
+    {
+        const auto song = juce::File::getCurrentWorkingDirectory().getChildFile (midiTest[0]);
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        const auto r = MidiTranscriber::transcribe (song, {}, {});
+        std::cout << "     MIDI: " << (int) r.tracks.size() << " instrumentos, " << (int) r.notes.size() << " notas, "
+                  << (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0 << " s " << r.error << "\n";
+        for (const auto& t : r.tracks) std::cout << "       " << t.name << "\n";
+        check (r.ok && MidiTranscriber::writeMidiFile (r, midiTest[1].getDoubleValue(), midiTest[2].getDoubleValue(),
+                                                       juce::File::getCurrentWorkingDirectory().getChildFile (midiTest[3])), "MIDI completo: cancion real");
+    }
+
     // Canción real a capas (opcional): MONOBOY_LAYERS_TEST=archivo
     if (auto* lf = std::getenv ("MONOBOY_LAYERS_TEST"))
     {

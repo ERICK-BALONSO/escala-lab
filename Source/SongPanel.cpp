@@ -392,6 +392,8 @@ void SongPanel::toggleFullMidi()
         if (safe != nullptr && safe->fullMidiJob != nullptr && safe->songFile == song) safe->fullMidiFinished (r);
     });
     fullMidiChip.setWorking (0.0f);
+    layersStatus.setText ("Sacando el MIDI de toda la cancion. Tarda varios minutos; mientras puedes seguir usando FL Studio.", juce::dontSendNotification);
+    layersStatus.setVisible (true);
     fullMidiJob->startThread (juce::Thread::Priority::low);
     startTimerHz (10);
 }
