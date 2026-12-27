@@ -2,6 +2,7 @@
 #include "../Source/PianoRoll.h"
 #include "../Source/MelodyDetector.h"
 #include "../Source/AiSeparator.h"
+#include "../Source/MidiTranscriber.h"
 #include "../Source/PluginProcessor.h"
 #include "../Source/SongAnalyzer.h"
 #include "../Source/SongLayers.h"
@@ -533,6 +534,69 @@ int main (int argc, char** argv)
         EscalaLabProcessor p2; p2.setStateInformation (mb.getData(), (int) mb.getSize());
         check (p2.getPattern().bass.size() == r.pattern.bass.size() && p2.getPattern().arp.size() == r.pattern.arp.size(), "las capas se guardan con el proyecto");
     }
+
+    // MIDI de toda la canción: leer lo que escribe el programa y guardarlo como MIDI
+    {
+        const auto r = MidiTranscriber::parse ("T 33 0 electric bass\nT 0 1 drums\nN 0 1.0 1.5 40 90\nN 1 1.0 1.1 36 120\nN 7 1 2 40 90\nN 0 2 2 40 90\nOK\n");
+        check (r.ok && r.tracks.size() == 2 && r.tracks[0].name == "electric bass" && r.notes.size() == 2, "MIDI completo: lee instrumentos y notas, y descarta las que no sirven");
+        check (! MidiTranscriber::parse ("T 0 0 piano\nN 0 0 1 60 90\n").ok, "MIDI completo: avisa si el programa no termino");
+        check (MidiTranscriber::parse ("ERROR sin memoria\n").error == "sin memoria", "MIDI completo: pasa el mensaje de error");
+
+        const auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("monoboy_completo.mid");
+        // a 120 BPM un compás dura 2 s; el primer tiempo 1 está en 1.0 s, así que debe caer en el compás 2
+        check (MidiTranscriber::writeMidiFile (r, 120.0, 1.0, f), "MIDI completo: se guarda");
+        juce::MidiFile mf; juce::FileInputStream in (f);
+        check (mf.readFrom (in) && mf.getNumTracks() == 3, "MIDI completo: una pista por instrumento");
+        bool bassOk = false, drumOk = false;
+        for (int t = 0; t < mf.getNumTracks(); ++t)
+            for (auto* ev : *mf.getTrack (t))
+                if (ev->message.isNoteOn())
+                {
+                    if (ev->message.getNoteNumber() == 40) bassOk = ev->message.getTimeStamp() == 3840.0 && ev->message.getChannel() == 1;
+                    if (ev->message.getNoteNumber() == 36) drumOk = ev->message.getTimeStamp() == 3840.0 && ev->message.getChannel() == 10;
+                }
+        check (bassOk && drumOk, "MIDI completo: las notas caen en su compas y la bateria va en el canal 10");
+        f.deleteFile();
+    }
+
+   #if ! JUCE_WINDOWS
+    // MIDI de toda la canción: abrir el programa, ver el progreso y poder detenerlo (con un programa de mentira)
+    {
+        const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("MonoBoy IA prueba");
+        dir.deleteRecursively();
+        dir.createDirectory();
+        dir.getChildFile ("dettato-f16.gguf").create();
+        const auto program = dir.getChildFile ("monoboy_midi");
+        auto script = [&] (const juce::String& body) { program.replaceWithText ("#!/bin/sh\n" + body, false, false, "\n"); program.setExecutePermission (true); };
+
+        const auto song = dir.getChildFile ("cancion.wav");
+        {
+            juce::AudioBuffer<float> b (2, 44100); b.clear();
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (new juce::FileOutputStream (song), 44100.0, 2, 16, {}, 0));
+            w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+        }
+        const auto before = juce::SystemStats::getEnvironmentVariable ("MONOBOY_IA_DIR", {});
+        setenv ("MONOBOY_IA_DIR", dir.getFullPathName().toRawUTF8(), 1);
+
+        // revisa que reciba 1 s de audio mono (44100 x 4 bytes) y la frecuencia
+        script ("echo 0.5 > \"$4.progreso\"; sleep 0.6\n[ $(wc -c < \"$2\") = 176400 ] && [ \"${3%.*}\" = 44100 ] && printf 'T 0 0 piano\\nN 0 0.1 0.5 60 90\\nOK\\n' > \"$4\"\n");
+        float seen = 0.0f;
+        const auto r = MidiTranscriber::transcribe (song, [&] (float v) { seen = juce::jmax (seen, v); }, {});
+        check (r.ok && r.notes.size() == 1 && std::abs (seen - 0.5f) < 0.01f, "MIDI completo: abre el programa, muestra el progreso y recibe las notas");
+
+        script ("exit 1\n");
+        check (MidiTranscriber::transcribe (song, {}, {}).error.isNotEmpty(), "MIDI completo: avisa si el programa falla");
+
+        script ("exec sleep 20\n");
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        const auto c = MidiTranscriber::transcribe (song, {}, [t0] { return juce::Time::getMillisecondCounterHiRes() - t0 > 500.0; });
+        check (! c.ok && juce::Time::getMillisecondCounterHiRes() - t0 < 5000.0, "MIDI completo: se puede detener");
+
+        if (before.isEmpty()) unsetenv ("MONOBOY_IA_DIR"); else setenv ("MONOBOY_IA_DIR", before.toRawUTF8(), 1);
+        dir.deleteRecursively();
+    }
+   #endif
 
     // Canción real a capas (opcional): MONOBOY_LAYERS_TEST=archivo
     if (auto* lf = std::getenv ("MONOBOY_LAYERS_TEST"))

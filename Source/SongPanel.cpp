@@ -64,6 +64,57 @@ void StemChip::mouseDrag (const juce::MouseEvent& e)
         [safe = juce::Component::SafePointer<StemChip> (this)] { if (safe) safe->dragging = false; });
 }
 
+// ================= FullMidiChip =================
+void FullMidiChip::paint (juce::Graphics& g)
+{
+    const auto r = getLocalBounds().toFloat().reduced (1.5f);
+    const float corner = r.getHeight() * 0.3f;
+    Theme::drawPill (g, r, corner, false, hover, false);
+    if (working)
+    {
+        g.setColour (Theme::neon.withAlpha (0.25f));
+        g.fillRoundedRectangle (r.withWidth (juce::jmax (corner * 2.0f, r.getWidth() * progress)), corner);
+    }
+    Theme::drawNeonRim (g, r, corner, Theme::neon, hover ? 1.0f : 0.6f);
+    g.setColour (Theme::text);
+    g.setFont (juce::FontOptions (12.5f, juce::Font::bold));
+    const auto label = working ? "Sacando MIDI " + juce::String ((int) (progress * 100.0f)) + "% (clic = detener)"
+                     : file.existsAsFile() ? juce::String ("Arrastra el MIDI completo a FL")
+                                           : juce::String ("Sacar MIDI de toda la cancion");
+    g.drawFittedText (label, getLocalBounds().reduced (8, 2), juce::Justification::centred, 1);
+    setMouseCursor (file.existsAsFile() ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::PointingHandCursor);
+}
+
+void FullMidiChip::mouseUp (const juce::MouseEvent& e)
+{
+    dragging = false;
+    if (! file.existsAsFile() && getLocalBounds().contains (e.getPosition()) && onClick) onClick();
+}
+
+void FullMidiChip::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragging || ! file.existsAsFile() || e.getDistanceFromDragStart() < 6) return;
+    dragging = true;
+    juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this,
+        [safe = juce::Component::SafePointer<FullMidiChip> (this)] { if (safe) safe->dragging = false; });
+}
+
+struct SongPanel::FullMidiJob : public juce::Thread
+{
+    FullMidiJob (juce::File f, std::function<void (MidiTranscriber::Result)> d)
+        : juce::Thread ("MonoBoy MIDI completo"), song (std::move (f)), done (std::move (d)) {}
+    ~FullMidiJob() override { stopThread (10000); }
+    void run() override
+    {
+        auto r = MidiTranscriber::transcribe (song, [this] (float p) { progress = p; }, [this] { return threadShouldExit(); });
+        if (threadShouldExit()) return;
+        juce::MessageManager::callAsync ([d = done, r = std::move (r)] { d (r); });
+    }
+    std::atomic<float> progress { 0.0f };
+    juce::File song;
+    std::function<void (MidiTranscriber::Result)> done;
+};
+
 // ================= SongPanel =================
 SongPanel::SongPanel (EscalaLabProcessor& p) : proc (p)
 {
@@ -91,7 +142,7 @@ SongPanel::SongPanel (EscalaLabProcessor& p) : proc (p)
     };
     folderButton.onClick = [this] { if (proc.lastAnalysis.drums.existsAsFile()) proc.lastAnalysis.drums.revealToUser(); };
     cancelButton.onClick = [this] { job.reset(); analysisDone = false; updateVisibility(); repaint(); };
-    stopStemsButton.onClick = [this] { job.reset(); stemsMode = false; stopTimer(); updateVisibility(); repaint(); };
+    stopStemsButton.onClick = [this] { job.reset(); stemsMode = false; updateVisibility(); repaint(); };
     separateButton.setColour (juce::TextButton::buttonColourId, Theme::neon);
     separateButton.onClick = [this] { startStems(); };
     voiceMidiButton.setColour (juce::TextButton::buttonColourId, Theme::neon);
@@ -124,13 +175,16 @@ SongPanel::SongPanel (EscalaLabProcessor& p) : proc (p)
     layersStatus.setFont (juce::FontOptions (12.0f));
     layersStatus.setJustificationType (juce::Justification::topLeft);
 
+    fullMidiChip.setTooltip ("Saca las notas de toda la cancion, con cada instrumento en su propia pista MIDI");
+    fullMidiChip.onClick = [this] { toggleFullMidi(); };
+
     appliedLabel.setColour (juce::Label::textColourId, Theme::accentBoth);
     appliedLabel.setFont (juce::FontOptions (12.0f));
 
     for (auto* c : std::initializer_list<juce::Component*> { &useAllButton, &useKeyButton, &useBpmButton, &useRhythmButton, &anotherButton, &swapButton,
                                                              &folderButton, &cancelButton, &closeButton, &drumsChip, &bassChip, &melodicChip, &appliedLabel,
                                                              &vocalsChip, &instChip, &stopStemsButton, &voiceMidiButton, &separateButton,
-                                                             &layersButton, &partBox, &lengthBox, &partLabel, &layersStatus })
+                                                             &layersButton, &partBox, &lengthBox, &partLabel, &layersStatus, &fullMidiChip })
         addChildComponent (c);
 
     closeButton.setVisible (true);
@@ -141,6 +195,7 @@ SongPanel::~SongPanel()
 {
     if (layersCancel) *layersCancel = true;
     stopTimer();
+    fullMidiJob.reset();
     job.reset();
 }
 
@@ -161,12 +216,14 @@ void SongPanel::updateVisibility()
     separateButton.setButtonText (AiSeparator::isAvailable() ? "Separar pistas con IA" : "Separar pistas");
     voiceMidiButton.setVisible (hasResult && an0.stemsReady);
     voiceMidiButton.setButtonText (an0.aiStems ? "Solo la voz al piano roll" : "Melodia (sin IA) al piano roll");
-    for (auto* c : std::initializer_list<juce::Component*> { &layersButton, &partBox, &lengthBox, &partLabel, &layersStatus })
+    for (auto* c : std::initializer_list<juce::Component*> { &layersButton, &partBox, &lengthBox, &partLabel })
         c->setVisible (hasResult && an0.stemsReady);
+    layersStatus.setVisible (hasResult && (an0.stemsReady || layersStatus.getText().isNotEmpty()));
     layersButton.setEnabled (! layersWorking);
     layersButton.setButtonText (layersWorking ? "Sacando las capas..." : "Todo en capas al piano roll");
     if (hasResult && an0.stemsReady && partBox.getNumItems() == 0) refreshPartBox();
     folderButton.setVisible (hasResult && an0.stemsReady);
+    fullMidiChip.setVisible (hasResult && songFile.existsAsFile() && MidiTranscriber::isAvailable());
     anotherButton.setVisible (hasResult || hasError);
     cancelButton.setVisible (busy);
     vocalsChip.setFile (an0.vocals);
@@ -201,6 +258,8 @@ void SongPanel::startAnalysis (const juce::File& f)
     if (isBusy()) return;
     job.reset(); // si estaba separando otra, la detenemos
     stemsMode = false;
+    fullMidiJob.reset();
+    fullMidiChip.setIdle();
     songFile = f;
     partBox.clear (juce::dontSendNotification);
     layersStatus.setText ({}, juce::dontSendNotification);
@@ -298,7 +357,6 @@ void SongPanel::stemsFinished (SongAnalysis r)
     layersStatus.setText ({}, juce::dontSendNotification);
     job.reset();
     stemsMode = false;
-    stopTimer();
     updateVisibility();
     repaint();
 }
@@ -317,6 +375,49 @@ void SongPanel::startStems()
     repaint();
 }
 
+void SongPanel::toggleFullMidi()
+{
+    if (fullMidiJob != nullptr)
+    {
+        fullMidiJob.reset();
+        fullMidiChip.setIdle();
+        layersStatus.setText ({}, juce::dontSendNotification);
+        return;
+    }
+    if (! songFile.existsAsFile()) return;
+    juce::Component::SafePointer<SongPanel> safe (this);
+    fullMidiJob = std::make_unique<FullMidiJob> (songFile, [safe, song = songFile] (MidiTranscriber::Result r)
+    {
+        // si mientras tanto abriste otra canción o lo detuviste, este resultado ya no sirve
+        if (safe != nullptr && safe->fullMidiJob != nullptr && safe->songFile == song) safe->fullMidiFinished (r);
+    });
+    fullMidiChip.setWorking (0.0f);
+    fullMidiJob->startThread (juce::Thread::Priority::low);
+    startTimerHz (10);
+}
+
+void SongPanel::fullMidiFinished (const MidiTranscriber::Result& r)
+{
+    fullMidiJob.reset();
+    fullMidiChip.setIdle();
+    auto message = r.error;
+    if (r.ok)
+    {
+        const auto& an = proc.lastAnalysis;
+        const auto file = SongAnalyzer::stemsFolder().getChildFile (juce::File::createLegalFileName (an.songName).substring (0, 40) + " - MIDI completo.mid");
+        if (MidiTranscriber::writeMidiFile (r, an.bpm, an.firstBeatSeconds, file))
+        {
+            fullMidiChip.setReady (file);
+            juce::StringArray names;
+            for (const auto& t : r.tracks) names.addIfNotAlreadyThere (t.name);
+            message = "MIDI completo listo: " + juce::String ((int) r.notes.size()) + " notas (" + names.joinIntoString (", ") + ").";
+        }
+        else message = "No pude guardar el archivo MIDI.";
+    }
+    layersStatus.setText (message, juce::dontSendNotification);
+    updateVisibility();
+}
+
 void SongPanel::timerCallback()
 {
     if (job != nullptr)
@@ -325,6 +426,8 @@ void SongPanel::timerCallback()
         shownStemProgress = job->stemProgress.load();
         repaint();
     }
+    if (fullMidiJob != nullptr) fullMidiChip.setWorking (fullMidiJob->progress.load());
+    if (job == nullptr && fullMidiJob == nullptr) stopTimer();
 }
 
 void SongPanel::mouseUp (const juce::MouseEvent& e)
@@ -555,5 +658,6 @@ void SongPanel::resized()
     layersStatus.setBounds (rx, 440, rw, 46);
     folderButton.setBounds (rx, 494, 130, 32);
     anotherButton.setBounds (rx + 140, 494, 130, 32);
+    fullMidiChip.setBounds (rx + 280, 490, rw - 280, 40);
     if (! proc.lastAnalysis.ok) anotherButton.setBounds (getWidth() / 2 - 65, getHeight() - 46, 130, 32);
 }
