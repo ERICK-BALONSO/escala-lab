@@ -88,7 +88,7 @@ private:
 
     juce::TextButton useAllButton { "Usar todo" }, useKeyButton { "Usar escala" }, useBpmButton { "Usar BPM" },
                      useRhythmButton { "Usar su ritmo" }, anotherButton { "Analizar otra" }, folderButton { "Abrir carpeta" },
-                     cancelButton { "Cancelar" }, closeButton { "Cerrar" }, swapButton { "Cambiar" },
+                     cancelButton { "Cancelar" }, closeButton { "Cerrar" }, swapButton { "Cambiar" }, altButton,
                      stopStemsButton { "Detener" }, separateButton { "Separar pistas" }, voiceMidiButton { "Melodia de la voz al piano roll" };
     StemChip vocalsChip { "Voz", juce::Colour (0xffa98bff) },
              instChip { "Instrumental (sin voz)", juce::Colour (0xff3cff6a) },
@@ -104,7 +104,8 @@ private:
     std::shared_ptr<std::atomic<bool>> layersCancel;
     bool layersWorking = false;
     void refreshPartBox();
-    void startLayers();
+    void startLayers (const juce::File& only = {});
+    std::shared_ptr<std::atomic<float>> layersProgress;
     void layersFinished (LayerResult r);
 
     // ---- MIDI de toda la canción (un canal por instrumento) ----

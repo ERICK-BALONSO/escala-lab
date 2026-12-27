@@ -1,5 +1,6 @@
 #include "SongAnalyzer.h"
 #include "AiSeparator.h"
+#include "KeyDetector.h"
 #include <juce_dsp/juce_dsp.h>
 #include <algorithm>
 #include <cmath>
@@ -9,25 +10,6 @@
 namespace
 {
     constexpr double analysisRate = 22050.0;
-
-    // Perfiles de Krumhansl-Kessler: qué tanto "pesa" cada nota en una tonalidad.
-    const float majorProfile[12] = { 6.35f, 2.23f, 3.48f, 2.33f, 4.38f, 4.09f, 2.52f, 5.19f, 2.39f, 3.66f, 2.29f, 2.88f };
-    const float minorProfile[12] = { 6.33f, 2.68f, 3.52f, 5.38f, 2.60f, 3.53f, 2.54f, 4.75f, 3.98f, 2.69f, 3.34f, 3.17f };
-
-    float correlation (const float* a, const float* b, int n)
-    {
-        float ma = 0, mb = 0;
-        for (int i = 0; i < n; ++i) { ma += a[i]; mb += b[i]; }
-        ma /= (float) n; mb /= (float) n;
-        float num = 0, da = 0, db = 0;
-        for (int i = 0; i < n; ++i)
-        {
-            num += (a[i] - ma) * (b[i] - mb);
-            da += (a[i] - ma) * (a[i] - ma);
-            db += (b[i] - mb) * (b[i] - mb);
-        }
-        return num / std::sqrt (juce::jmax (1e-9f, da * db));
-    }
 
     // Mezcla a mono y baja a 22050 Hz para analizar más rápido.
     std::vector<float> toMonoAnalysis (const juce::AudioBuffer<float>& buf, double rate)
@@ -40,6 +22,13 @@ namespace
             for (int i = 0; i < n; ++i) mono[(size_t) i] += d[i] / (float) buf.getNumChannels();
         }
         const double ratio = rate / analysisRate;
+        if (ratio > 1.0)   // quitar lo muy agudo para que no se "doble" y parezca otra nota
+            for (int pass = 0; pass < 2; ++pass)
+            {
+                juce::IIRFilter f;
+                f.setCoefficients (juce::IIRCoefficients::makeLowPass (rate, 9000.0));
+                f.processSamples (mono.data(), n);
+            }
         const int outN = (int) (n / ratio);
         std::vector<float> out ((size_t) juce::jmax (0, outN));
         juce::LagrangeInterpolator interp;
@@ -71,6 +60,7 @@ SongAnalysis SongAnalyzer::analyze (const juce::File& file, std::atomic<float>& 
 {
     SongAnalysis res;
     res.songName = file.getFileNameWithoutExtension();
+    res.source = file;
     progress = 0.0f;
 
     // ---------- 1. Cargar el audio ----------
@@ -100,20 +90,10 @@ SongAnalysis SongAnalyzer::analyze (const juce::File& file, std::atomic<float>& 
     const auto mono = toMonoAnalysis (audio, rate);
     progress = 0.12f;
 
-    // ---------- 2. Espectro: notas (croma) y golpes (flujo) ----------
+    // ---------- 2. Golpes (cuánto cambia el espectro) ----------
     Stft stft (12); // 4096 puntos
     const int N = stft.size, hop = 512;
     const int bins = N / 2 + 1;
-    std::vector<int> binToPc ((size_t) bins, -1);
-    for (int k = 1; k < bins; ++k)
-    {
-        const double f = k * analysisRate / N;
-        if (f < 60.0 || f > 2100.0) continue;
-        const double midi = 69.0 + 12.0 * std::log2 (f / 440.0);
-        binToPc[(size_t) k] = ((int) std::lround (midi) % 12 + 12) % 12;
-    }
-
-    std::array<double, 12> chroma {};
     std::vector<float> prevMag ((size_t) bins, 0.0f), flux;
     const int frames = juce::jmax (0, ((int) mono.size() - N) / hop);
     for (int t = 0; t < frames; ++t)
@@ -121,13 +101,12 @@ SongAnalysis SongAnalyzer::analyze (const juce::File& file, std::atomic<float>& 
         if ((t & 63) == 0)
         {
             if (shouldStop()) return res;
-            progress = 0.12f + 0.25f * (float) t / (float) juce::jmax (1, frames);
+            progress = 0.12f + 0.13f * (float) t / (float) juce::jmax (1, frames);
         }
         std::fill (stft.buffer.begin(), stft.buffer.end(), 0.0f);
         for (int i = 0; i < N; ++i) stft.buffer[(size_t) i] = mono[(size_t) (t * hop + i)] * stft.window[(size_t) i] * stft.window[(size_t) i];
         stft.fft.performFrequencyOnlyForwardTransform (stft.buffer.data(), true);
 
-        std::array<double, 12> frameChroma {};
         float fl = 0.0f;
         for (int k = 1; k < bins; ++k)
         {
@@ -135,63 +114,17 @@ SongAnalysis SongAnalyzer::analyze (const juce::File& file, std::atomic<float>& 
             if (k * analysisRate / N < 8000.0) fl += juce::jmax (0.0f, mag - prevMag[(size_t) k]);
             prevMag[(size_t) k] = mag;
         }
-        // Fuerza de cada nota (suma de sus armónicos), para no confundir armónicos con notas reales.
-        auto magAt = [&] (double f)
-        {
-            const double b = f * N / analysisRate;
-            const int k = (int) std::lround (b);
-            if (k < 1 || k + 1 >= bins) return 0.0f;
-            return juce::jmax (stft.buffer[(size_t) k - 1], stft.buffer[(size_t) k], stft.buffer[(size_t) k + 1]);
-        };
-        std::array<double, 72> sal {};
-        for (int m = 0; m < 72; ++m) // MIDI 36..107
-        {
-            const double f0 = 440.0 * std::pow (2.0, (36 + m - 69) / 12.0);
-            double s = 0;
-            for (int h = 1; h <= 6; ++h) s += magAt (f0 * h) * std::pow (0.8, h - 1);
-            sal[(size_t) m] = s;
-        }
-        for (int m = 0; m < 72; ++m)
-        {
-            // quitar "fantasmas" una octava abajo de una nota fuerte
-            double v = sal[(size_t) m];
-            if (m + 12 < 72) v = juce::jmax (0.0, v - 0.5 * sal[(size_t) m + 12]);
-            const double bassBoost = m < 24 ? 1.5 : 1.0; // las notas graves dicen mucho de la tónica
-            frameChroma[(size_t) ((36 + m) % 12)] += std::log1p (20.0 * v) * bassBoost;
-        }
         flux.push_back (fl);
-
-        double sum = 0; for (double v : frameChroma) sum += v;
-        // el inicio y el final de una canción casi siempre están en la tónica
-        const double tSec = t * hop / analysisRate, total = mono.size() / analysisRate;
-        const double wgt = (tSec < 12.0 || tSec > total - 12.0) ? 2.0 : 1.0;
-        if (sum > 1e-6) for (size_t i = 0; i < 12; ++i) chroma[i] += wgt * frameChroma[i] / sum;
     }
 
     // ---------- 3. Tonalidad ----------
     {
-        float c[12];
-        double mx = 1e-9; for (double v : chroma) mx = juce::jmax (mx, v);
-        for (int i = 0; i < 12; ++i) { c[i] = (float) (chroma[(size_t) i] / mx); res.chroma[(size_t) i] = c[i]; }
-
-        struct Cand { float score; int root; bool minor; };
-        std::vector<Cand> cands;
-        for (int r = 0; r < 12; ++r)
-        {
-            float maj[12], min[12];
-            for (int i = 0; i < 12; ++i) { maj[(i + r) % 12] = majorProfile[i]; min[(i + r) % 12] = minorProfile[i]; }
-            cands.push_back ({ correlation (c, maj, 12), r, false });
-            cands.push_back ({ correlation (c, min, 12), r, true });
-        }
-        std::sort (cands.begin(), cands.end(), [] (auto& a, auto& b) { return a.score > b.score; });
-        res.root = cands[0].root; res.minor = cands[0].minor;
-        res.altRoot = cands[1].root; res.altMinor = cands[1].minor;
-        // seguridad: qué tanto gana contra la mejor opción que NO usa las mismas notas
-        const int rel = res.minor ? (res.root + 3) % 12 : (res.root + 9) % 12;
-        float other = -1.0f;
-        for (auto& cd : cands)
-            if (! ((cd.root == res.root && cd.minor == res.minor) || (cd.root == rel && cd.minor != res.minor))) { other = cd.score; break; }
-        res.keyConfidence = juce::jlimit (0.0f, 1.0f, (cands[0].score - other) * 2.5f + juce::jmax (0.0f, cands[0].score - 0.6f));
+        const auto key = KeyDetector::detect (mono, [&] (float p) { progress = 0.25f + 0.15f * p; }, shouldStop);
+        if (shouldStop()) return res;
+        res.root = key.root;       res.minor = key.minor;
+        res.altRoot = key.altRoot; res.altMinor = key.altMinor;
+        res.chroma = key.chroma;
+        res.keyConfidence = key.confidence;
     }
     progress = 0.4f;
 

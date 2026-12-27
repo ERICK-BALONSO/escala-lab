@@ -4,12 +4,14 @@
 #include <functional>
 
 // Convierte una canción ya separada en capas para el piano roll:
-//  melodía (de la voz), acordes (de la parte de melodía y acordes), bajo (de la pista de bajo)
-//  y arreglos (lo que toca el resto de instrumentos, solo con IA).
+//  melodía (de la voz, o del instrumento solista si nadie canta), acordes, bajo y arpegio / arreglos.
+// Con el paquete de IA oye varias notas a la vez (MidiTranscriber + LayerSplitter); sin él, es aproximado.
 struct LayerOptions
 {
     int startBar = -1;   // -1 = escoger la parte más fuerte (normalmente el coro)
     int bars = 8;        // 4, 8 o 16
+    juce::File only;     // si hay archivo: sacar solo las notas de esa pista (con el motor de IA)
+    std::function<void (float)> progress;
 };
 
 struct LayerResult
@@ -18,6 +20,7 @@ struct LayerResult
     juce::String error;
     Pattern pattern;
     int startBar = 0;
+    bool usedEngine = false; // ¿se usó el lector de MIDI con IA?
     juce::String summary;   // ej. "Melodia 23 notas, acordes Am - F - C - G, bajo 16 notas"
 };
 

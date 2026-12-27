@@ -29,24 +29,23 @@ namespace
         ~TempFiles() { audio.deleteFile(); out.deleteFile(); progress.deleteFile(); out.getSiblingFile (out.getFileName() + ".parte").deleteFile(); }
     };
 
-    bool writeMono (juce::AudioFormatReader& reader, const juce::File& file, const std::function<bool()>& shouldStop)
+    bool writeMono (juce::AudioFormatReader& reader, juce::int64 from, juce::int64 count, double newRate, const juce::File& file, const std::function<bool()>& shouldStop)
     {
-        juce::FileOutputStream os (file);
-        if (! os.openedOk()) return false;
         const int channels = (int) juce::jlimit (1u, 2u, reader.numChannels), block = 65536;
-        juce::AudioBuffer<float> b (channels, block);
-        for (juce::int64 pos = 0; pos < reader.lengthInSamples; pos += block)
+        juce::AudioBuffer<float> mono (1, (int) count), b (channels, block);
+        for (juce::int64 pos = 0; pos < count; pos += block)
         {
             if (shouldStop()) return false;
-            const int n = (int) juce::jmin ((juce::int64) block, reader.lengthInSamples - pos);
-            if (! reader.read (&b, 0, n, pos, true, channels > 1)) return false;
-            if (channels > 1)
-            {
-                b.addFrom (0, 0, b, 1, 0, n);
-                b.applyGain (0, 0, n, 0.5f);
-            }
-            if (! os.write (b.getReadPointer (0), (size_t) n * sizeof (float))) return false;
+            const int n = (int) juce::jmin ((juce::int64) block, count - pos);
+            if (! reader.read (&b, 0, n, from + pos, true, channels > 1)) return false;
+            mono.copyFrom (0, (int) pos, b, 0, 0, n);
+            if (channels > 1) mono.addFrom (0, (int) pos, b, 1, 0, n);
         }
+        if (channels > 1) mono.applyGain (0.5f);
+        mono = AiSeparator::resample (mono, reader.sampleRate, newRate);
+
+        juce::FileOutputStream os (file);
+        if (! os.openedOk() || ! os.write (mono.getReadPointer (0), (size_t) mono.getNumSamples() * sizeof (float))) return false;
         os.flush();
         return os.getStatus().wasOk();
     }
@@ -62,7 +61,7 @@ juce::File MidiTranscriber::findFolder()
 
 bool MidiTranscriber::isAvailable() { return findFolder() != juce::File(); }
 
-MidiTranscriber::Result MidiTranscriber::transcribe (const juce::File& song, std::function<void (float)> progress, std::function<bool()> shouldStop)
+MidiTranscriber::Result MidiTranscriber::transcribe (const juce::File& song, std::function<void (float)> progress, std::function<bool()> shouldStop, Range range)
 {
     Result res;
     if (! shouldStop) shouldStop = [] { return false; };
@@ -73,20 +72,26 @@ MidiTranscriber::Result MidiTranscriber::transcribe (const juce::File& song, std
     fm.registerBasicFormats();
     std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (song));
     if (reader == nullptr || reader->sampleRate <= 0) { res.error = "No pude abrir la cancion."; return res; }
-    if ((double) reader->lengthInSamples / reader->sampleRate > maxSeconds)
+    const auto from = juce::jlimit ((juce::int64) 0, reader->lengthInSamples, (juce::int64) (range.start * reader->sampleRate));
+    auto count = reader->lengthInSamples - from;
+    if (range.length > 0.0) count = juce::jmin (count, (juce::int64) (range.length * reader->sampleRate));
+    if (count <= 0) { res.error = "Esa parte de la cancion esta vacia."; return res; }
+    if ((double) count / reader->sampleRate > maxSeconds)
     {
         res.error = "La cancion dura mas de 15 minutos. Recortala y prueba otra vez.";
         return res;
     }
 
+    // El motor solo busca batería con audio de 40 kHz o más: con 32 kHz se la salta y tarda menos.
+    const double rate = range.drums ? reader->sampleRate : juce::jmin (32000.0, reader->sampleRate);
     TempFiles tmp;
-    const bool written = writeMono (*reader, tmp.audio, shouldStop);
+    const bool written = writeMono (*reader, from, count, rate, tmp.audio, shouldStop);
     if (shouldStop()) { res.error = "Cancelado"; return res; }
     if (! written) { res.error = "No pude preparar el audio (revisa el espacio en disco)."; return res; }
 
     juce::ChildProcess process;
     const juce::StringArray args { dir.getChildFile (programName).getFullPathName(), dir.getChildFile (modelName).getFullPathName(),
-                                   tmp.audio.getFullPathName(), juce::String (reader->sampleRate), tmp.out.getFullPathName() };
+                                   tmp.audio.getFullPathName(), juce::String (rate), tmp.out.getFullPathName() };
     if (! process.start (args, 0)) { res.error = "No pude abrir el lector de MIDI."; return res; }
 
     while (process.isRunning())

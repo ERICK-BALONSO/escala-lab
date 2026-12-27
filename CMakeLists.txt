@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(EscalaLab VERSION 0.10.0)
+project(EscalaLab VERSION 0.11.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -42,7 +42,9 @@ target_sources(EscalaLab PRIVATE
     Source/PianoRoll.cpp
     Source/MelodyGenerator.cpp
     Source/SongAnalyzer.cpp
+    Source/KeyDetector.cpp
     Source/SongLayers.cpp
+    Source/LayerSplitter.cpp
     Source/SongPanel.cpp
     Source/AiSeparator.cpp
     Source/MidiTranscriber.cpp
@@ -67,7 +69,7 @@ option(ESCALALAB_TESTS "Compilar pruebas" OFF)
 if(ESCALALAB_TESTS)
     juce_add_console_app(EscalaLabTests PRODUCT_NAME "EscalaLabTests")
     target_sources(EscalaLabTests PRIVATE Tests/Tests.cpp
-        Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/PianoRoll.cpp Source/MelodyGenerator.cpp Source/SongAnalyzer.cpp Source/SongLayers.cpp Source/SongPanel.cpp
+        Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/PianoRoll.cpp Source/MelodyGenerator.cpp Source/SongAnalyzer.cpp Source/KeyDetector.cpp Source/SongLayers.cpp Source/LayerSplitter.cpp Source/SongPanel.cpp
         Source/AiSeparator.cpp Source/MidiTranscriber.cpp Source/MelodyDetector.cpp Source/VoicePanel.cpp)
     target_include_directories(EscalaLabTests PRIVATE ThirdParty/onnxruntime)
     target_compile_definitions(EscalaLabTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1)

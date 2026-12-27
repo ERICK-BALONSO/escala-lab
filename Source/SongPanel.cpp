@@ -140,6 +140,15 @@ SongPanel::SongPanel (EscalaLabProcessor& p) : proc (p)
         updateVisibility();
         repaint();
     };
+    altButton.setTooltip ("La otra escala que mas se parece a tu cancion");
+    altButton.onClick = [this]
+    {
+        auto& an = proc.lastAnalysis;
+        std::swap (an.root, an.altRoot);
+        std::swap (an.minor, an.altMinor);
+        updateVisibility();
+        repaint();
+    };
     folderButton.onClick = [this] { if (proc.lastAnalysis.drums.existsAsFile()) proc.lastAnalysis.drums.revealToUser(); };
     cancelButton.onClick = [this] { job.reset(); analysisDone = false; updateVisibility(); repaint(); };
     stopStemsButton.onClick = [this] { job.reset(); stemsMode = false; updateVisibility(); repaint(); };
@@ -156,7 +165,15 @@ SongPanel::SongPanel (EscalaLabProcessor& p) : proc (p)
     closeButton.onClick = [this] { if (onClose) onClose(); };
 
     // "Sacar MIDI" en cada pista con notas: la manda al detector de melodías sin guardar nada
-    auto toMidi = [this] (int octave) { return [this, octave] (juce::File f) { if (onStemToMidi) onStemToMidi (f, octave); }; };
+    // las pistas con varias notas a la vez van al lector con IA (si está instalado), que las separa en capas
+    auto toMidi = [this] (int octave)
+    {
+        return [this, octave] (juce::File f)
+        {
+            if (MidiTranscriber::isAvailable() && f != proc.lastAnalysis.vocals) startLayers (f);
+            else if (onStemToMidi) onStemToMidi (f, octave);
+        };
+    };
     vocalsChip.onToMidi = toMidi (0);
     bassChip.onToMidi = toMidi (1);      // el bajo sube una octava para que se vea en el piano roll
     melodicChip.onToMidi = toMidi (0);
@@ -181,7 +198,7 @@ SongPanel::SongPanel (EscalaLabProcessor& p) : proc (p)
     appliedLabel.setColour (juce::Label::textColourId, Theme::accentBoth);
     appliedLabel.setFont (juce::FontOptions (12.0f));
 
-    for (auto* c : std::initializer_list<juce::Component*> { &useAllButton, &useKeyButton, &useBpmButton, &useRhythmButton, &anotherButton, &swapButton,
+    for (auto* c : std::initializer_list<juce::Component*> { &useAllButton, &useKeyButton, &useBpmButton, &useRhythmButton, &anotherButton, &swapButton, &altButton,
                                                              &folderButton, &cancelButton, &closeButton, &drumsChip, &bassChip, &melodicChip, &appliedLabel,
                                                              &vocalsChip, &instChip, &stopStemsButton, &voiceMidiButton, &separateButton,
                                                              &layersButton, &partBox, &lengthBox, &partLabel, &layersStatus, &fullMidiChip })
@@ -206,7 +223,7 @@ void SongPanel::updateVisibility()
     const auto& an0 = proc.lastAnalysis;
     const bool hasError = ! busy && ! proc.lastAnalysis.ok && proc.lastAnalysis.error.isNotEmpty();
 
-    for (auto* c : std::initializer_list<juce::Component*> { &useAllButton, &useKeyButton, &useBpmButton, &useRhythmButton, &swapButton,
+    for (auto* c : std::initializer_list<juce::Component*> { &useAllButton, &useKeyButton, &useBpmButton, &useRhythmButton, &swapButton, &altButton,
                                                              &folderButton, &drumsChip, &bassChip, &melodicChip, &appliedLabel })
         c->setVisible (hasResult);
     vocalsChip.setVisible (hasResult && (an0.aiStems || ! an0.stemsReady));
@@ -236,6 +253,7 @@ void SongPanel::updateVisibility()
         const auto& an = proc.lastAnalysis;
         const int rel = an.minor ? (an.root + 3) % 12 : (an.root + 9) % 12;
         swapButton.setButtonText ("Cambiar a " + SongAnalyzer::keyName (rel, ! an.minor));
+        altButton.setButtonText ("O prueba " + SongAnalyzer::keyName (an.altRoot, an.altMinor));
     }
     resized();
 }
@@ -304,15 +322,19 @@ void SongPanel::refreshPartBox()
     partBox.setSelectedId (1, juce::dontSendNotification);
 }
 
-void SongPanel::startLayers()
+void SongPanel::startLayers (const juce::File& only)
 {
     if (layersWorking || ! proc.lastAnalysis.stemsReady) return;
     LayerOptions opt;
     opt.bars = lengthBox.getSelectedId() == 1 ? 4 : (lengthBox.getSelectedId() == 3 ? 16 : 8);
     opt.startBar = partBox.getSelectedId() <= 1 ? -1 : (partBox.getSelectedId() - 2) * 4;
+    opt.only = only;
+    layersProgress = std::make_shared<std::atomic<float>> (0.0f);
+    opt.progress = [value = layersProgress] (float p) { *value = p; };
     layersWorking = true;
-    layersStatus.setText ("Escuchando la cancion para sacar melodia, acordes, bajo y arreglos...", juce::dontSendNotification);
+    layersStatus.setText ("Escuchando para sacar melodia, acordes, bajo y arpegio...", juce::dontSendNotification);
     updateVisibility();
+    startTimerHz (10);
 
     layersCancel = std::make_shared<std::atomic<bool>> (false);
     auto cancel = layersCancel;
@@ -338,10 +360,12 @@ void SongPanel::layersFinished (LayerResult r)
     // tonalidad y BPM de la canción, y las capas al piano roll
     proc.applySongKey (proc.lastAnalysis);
     proc.applySongBpm (proc.lastAnalysis);
+    proc.stopPreview();   // que Play empiece desde el inicio
     proc.setPattern (r.pattern);
     for (int i = 0; i < Pattern::numLayers; ++i) proc.setLayerOn (i, true);
     layersStatus.setText ("Listo (compases " + juce::String (r.startBar + 1) + "-" + juce::String (r.startBar + r.pattern.lengthSteps / 16) + "). "
-                          + r.summary + "\nEn el piano roll: prende o apaga cada capa, o clic derecho para escuchar solo una.",
+                          + r.summary + (r.usedEngine ? "\nEspacio = escuchar. Cada color es una capa: clic derecho para oir solo una."
+                                                      : "\nAproximado: instala MonoBoy-Lab IA para detectar varias notas a la vez."),
                           juce::dontSendNotification);
     updateVisibility();
     if (onLayersPasted) onLayersPasted();
@@ -429,7 +453,10 @@ void SongPanel::timerCallback()
         repaint();
     }
     if (fullMidiJob != nullptr) fullMidiChip.setWorking (fullMidiJob->progress.load());
-    if (job == nullptr && fullMidiJob == nullptr) stopTimer();
+    if (layersWorking && MidiTranscriber::isAvailable())
+        layersStatus.setText ("Escuchando con IA para separar melodia, acordes, bajo y arpegio...  " + juce::String ((int) (layersProgress->load() * 100.0f)) + "%",
+                              juce::dontSendNotification);
+    if (job == nullptr && fullMidiJob == nullptr && ! layersWorking) stopTimer();
 }
 
 void SongPanel::mouseUp (const juce::MouseEvent& e)
@@ -532,9 +559,9 @@ void SongPanel::paint (juce::Graphics& g)
     const int rel = a.minor ? (a.root + 3) % 12 : (a.root + 9) % 12;
     g.setFont (juce::FontOptions (13.0f));
     g.setColour (Theme::textDim);
-    const juce::String sure = a.keyConfidence > 0.7f ? "muy seguro" : a.keyConfidence > 0.4f ? "bastante seguro" : "no muy seguro, prueba la otra opcion";
+    const juce::String sure = a.keyConfidence > 0.75f ? "bastante seguro" : a.keyConfidence > 0.45f ? "puede ser otra" : "no muy seguro, prueba las otras";
     g.drawText ("Escala: " + juce::String (a.minor ? "Menor natural" : "Mayor") + "  (" + sure + ")", x0, 100, 480, 20, juce::Justification::centredLeft);
-    g.drawText ("Usa las mismas notas que " + SongAnalyzer::keyName (rel, ! a.minor) + ". Si la sientes mas asi, cambiala:",
+    g.drawText ("Usa las mismas notas que " + SongAnalyzer::keyName (rel, ! a.minor) + ". Si no te suena, usa los botones de la derecha.",
                 x0, 118, 480, 20, juce::Justification::centredLeft);
     g.setColour (Theme::textDim);
     g.setFont (juce::FontOptions (12.0f));
@@ -586,6 +613,17 @@ void SongPanel::paint (juce::Graphics& g)
         }
     }
 
+    // ¿está instalado el lector de MIDI con IA?
+    {
+        const bool ready = MidiTranscriber::isAvailable();
+        const int x = getWidth() / 2 + 46, y = 540;
+        g.setColour (ready ? Theme::neon : Theme::noteOut);
+        g.fillEllipse ((float) x, (float) y + 5.0f, 8.0f, 8.0f);
+        g.setFont (juce::FontOptions (12.0f));
+        g.drawText (ready ? "Lector de MIDI con IA: funcionando" : "Lector de MIDI con IA: no instalado. Instala MonoBoy-Lab-IA-Opcional para mejores MIDI.",
+                    x + 14, y, getWidth() - x - 36, 18, juce::Justification::centredLeft);
+    }
+
     // títulos de la derecha
     const int rx = getWidth() / 2 + 46;
     g.setColour (Theme::text);
@@ -629,7 +667,8 @@ void SongPanel::paint (juce::Graphics& g)
 
 void SongPanel::resized()
 {
-    swapButton.setBounds (22 + 330, 66, 150, 30);
+    swapButton.setBounds (getWidth() / 2 - 186, 60, 170, 28);
+    altButton.setBounds (getWidth() / 2 - 186, 92, 170, 28);
     cancelButton.setBounds (getWidth() / 2 - 60, getHeight() / 2 + 60, 120, 32);
 
     const int rx = getWidth() / 2 + 46, rw = getWidth() - rx - 22;

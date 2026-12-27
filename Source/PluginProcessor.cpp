@@ -131,10 +131,10 @@ void EscalaLabProcessor::generateVariations()
 
 void EscalaLabProcessor::refreshPlayback()
 {
-    auto p = MelodyGenerator::applyFeel (getPattern(), params.getRawParameterValue ("swing")->load(),
+    auto p = MelodyGenerator::applyFeel (audition != nullptr ? *audition : getPattern(), params.getRawParameterValue ("swing")->load(),
                                          params.getRawParameterValue ("humanize")->load());
     for (int i = 0; i < Pattern::numLayers; ++i)
-        if (! isLayerOn (i)) p.layer (i).clear();
+        if (audition == nullptr && ! isLayerOn (i)) p.layer (i).clear();
     playPatternStyle = p.styleId;
     const juce::SpinLock::ScopedLockType sl (lock);
     playPattern = std::move (p);
@@ -239,6 +239,20 @@ void EscalaLabProcessor::setRhythm (const std::array<bool, 16>& r)
 void EscalaLabProcessor::setPreviewing (bool shouldPlay)
 {
     previewing = shouldPlay;
+}
+
+void EscalaLabProcessor::stopPreview()
+{
+    previewing = false;
+    resetPreview = true;
+    playheadSteps = -1.0;
+}
+
+void EscalaLabProcessor::setAudition (const Pattern* p)
+{
+    if (p == nullptr && audition == nullptr) return;
+    audition = p != nullptr ? std::make_unique<Pattern> (*p) : nullptr;
+    refreshPlayback();
 }
 
 juce::File EscalaLabProcessor::exportMidiToTempFile (int what)
@@ -397,7 +411,7 @@ void EscalaLabProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     {
         allNotesOff (generated, 0);
         // en pausa la línea se queda donde iba (al darle Enter otra vez sigue desde ahí)
-        playheadSteps = (gotPattern && previewPosSteps > 0.0) ? std::fmod (previewPosSteps, (double) juce::jmax (1, p.lengthSteps)) : -1.0;
+        playheadSteps = (gotPattern && ! resetPreview.load() && previewPosSteps > 0.0) ? std::fmod (previewPosSteps, (double) juce::jmax (1, p.lengthSteps)) : -1.0;
     }
 
     if (playing && gotPattern)

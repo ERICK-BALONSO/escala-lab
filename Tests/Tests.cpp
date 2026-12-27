@@ -6,6 +6,7 @@
 #include "../Source/PluginProcessor.h"
 #include "../Source/SongAnalyzer.h"
 #include "../Source/SongLayers.h"
+#include "../Source/LayerSplitter.h"
 #include <iostream>
 #include <cstdio>
 #include <set>
@@ -13,6 +14,20 @@
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
+    // Medir la tonalidad en muchas canciones: MONOBOY_KEY_TEST=lista (un archivo por linea). Escribe "archivo raiz menor seguridad bpm".
+    if (auto* list = std::getenv ("MONOBOY_KEY_TEST"))
+    {
+        juce::StringArray files;
+        juce::File (list).readLines (files);
+        files.removeEmptyStrings();
+        for (const auto& f : files)
+        {
+            std::atomic<float> prog { 0.0f };
+            const auto a = SongAnalyzer::analyze (juce::File (f), prog, [] { return false; }, false);
+            std::cout << f << " " << a.root << " " << (int) a.minor << " " << a.keyConfidence << " " << a.bpm << "\n";
+        }
+        return 0;
+    }
     std::setvbuf (stdout, nullptr, _IONBF, 0);
     int failures = 0;
     auto check = [&] (bool ok, const char* what) { std::cout << (ok ? "OK   " : "FALLA ") << what << "\n"; if (! ok) ++failures; };
@@ -598,6 +613,91 @@ int main (int argc, char** argv)
     }
    #endif
 
+    // Separar melodía, acordes, bajo y arpegio
+    {
+        MidiTranscriber::Result r;
+        r.ok = true;
+        r.tracks = { { "Piano", 0, false }, { "Bajo", 38, false }, { "Lead", 80, false }, { "Guitarra", 27, false }, { "Bateria", 0, true } };
+        const double st = 15.0 / 100.0;
+        auto add = [&] (int t, double s, double l, int pitch) { r.notes.push_back ({ t, s * st + 0.01, (s + l) * st, pitch, 90 }); };
+        for (int b = 0; b < 4; ++b)
+        {
+            for (int q : { 57, 60, 64 }) add (0, b * 16, 8, q);
+            add (1, b * 16, 6, 33); add (1, b * 16 + 8, 4, 40);
+            for (auto [s, l, q] : { std::array<int, 3> { 0, 3, 76 }, { 3, 5, 74 }, { 10, 4, 72 } }) add (2, b * 16 + s, l, q);
+            const int arp[] = { 57, 60, 64, 69 };
+            for (int s = 0; s < 16; s += 2) add (3, b * 16 + s, 2, arp[(s / 2) % 4]);
+            add (4, b * 16, 1, 36);
+        }
+        SplitOptions so; so.bpm = 100.0; so.bars = 4;
+        const auto p = LayerSplitter::split (r, so);
+        check (p.chords.size() == 12 && p.bass.size() == 8 && p.notes.size() == 12 && p.arp.size() == 32, "capas: separa melodia, acordes, bajo y arpegio");
+        check (p.notes[1].pitch == 74 && p.notes[1].start == 3.0 && p.notes[1].length == 5.0, "capas: las notas quedan en su lugar");
+        so.melodyIsApart = true;
+        check (LayerSplitter::split (r, so).notes.empty(), "capas: con voz aparte no inventa otra melodia");
+
+        // un piano solo que hace todo: bajo con la izquierda, acorde y melodía encima
+        MidiTranscriber::Result solo;
+        solo.ok = true; solo.tracks = { { "Piano", 0, false } };
+        for (int b = 0; b < 2; ++b)
+            for (int q : { 45, 57, 60, 64, 76 }) solo.notes.push_back ({ 0, b * 16 * st, (b * 16 + 8) * st, q, 90 });
+        so.melodyIsApart = false; so.bars = 2;
+        const auto one = LayerSplitter::split (solo, so);
+        check (one.bass.size() == 2 && one.chords.size() == 6 && one.notes.size() == 2 && one.notes[0].pitch == 76, "capas: un piano solo tambien se separa");
+
+        // ida y vuelta por un archivo .mid
+        const auto f = juce::File::createTempFile (".mid");
+        MidiTranscriber::writeMidiFile (r, 100.0, 0.0, f);
+        double bpm = 0;
+        const auto back = LayerSplitter::readMidiFile (f, bpm);
+        f.deleteFile();
+        so.bars = 4;
+        const auto q = LayerSplitter::split (back, so);
+        check (back.ok && std::abs (bpm - 100.0) < 0.01 && q.notes.size() == 12 && q.arp.size() == 32 && q.bass.size() == 8, "capas: abre un archivo MIDI");
+        const auto junk = juce::File::createTempFile (".mid");
+        junk.replaceWithText ("no soy un midi");
+        check (! LayerSplitter::readMidiFile (junk, bpm).ok, "capas: un MIDI danado da un error claro");
+        junk.deleteFile();
+    }
+
+    // Play, detener y escuchar notas detectadas
+    {
+        EscalaLabProcessor pr;
+        pr.setParamValue ("followHost", 0.0f);
+        pr.setParamValue ("bpm", 120.0f);
+        pr.setPlayConfigDetails (0, 2, 44100, 512);
+        pr.prepareToPlay (44100, 512);
+        Pattern p; p.lengthSteps = 16; p.notes = { { 60, 0, 1, 100 } };
+        pr.setPattern (p);
+        juce::AudioBuffer<float> buf (2, 512);
+        juce::MidiBuffer midi;
+        auto firstNote = [&] (int blocks)
+        {
+            int found = -1;
+            for (int i = 0; i < blocks; ++i)
+            {
+                midi.clear(); buf.clear();
+                pr.processBlock (buf, midi);
+                for (const auto m : midi) if (found < 0 && m.getMessage().isNoteOn()) found = m.getMessage().getNoteNumber();
+            }
+            return found;
+        };
+        pr.setPreviewing (true);
+        firstNote (60);                      // se queda a medio compás
+        pr.stopPreview();
+        firstNote (1);
+        check (! pr.isPreviewing() && pr.getPlayheadSteps() < 0.0, "detener: se calla y quita la linea");
+        pr.setPreviewing (true);
+        check (firstNote (4) == 60, "detener: Play vuelve a empezar desde el inicio");
+        Pattern heard = p; heard.notes[0].pitch = 72;
+        pr.stopPreview();
+        pr.setAudition (&heard);
+        pr.setPreviewing (true);
+        check (firstNote (4) == 72 && pr.getPattern().notes[0].pitch == 60, "escuchar notas detectadas sin tocar la melodia");
+        pr.stopPreview(); pr.setAudition (nullptr); pr.setPreviewing (true);
+        check (firstNote (4) == 60, "al terminar vuelve la melodia");
+    }
+
     // MIDI de una canción real con el motor de verdad (opcional): MONOBOY_MIDI_TEST="cancion|bpm|primer tiempo|salida.mid"
     const auto midiTest = juce::StringArray::fromTokens (juce::SystemStats::getEnvironmentVariable ("MONOBOY_MIDI_TEST", {}), "|", "");
     if (midiTest.size() == 4)
@@ -623,6 +723,13 @@ int main (int argc, char** argv)
         const auto t0 = juce::Time::getMillisecondCounterHiRes();
         const auto r = SongLayers::transcribe (res, o);
         std::cout << "     desde compas " << r.startBar + 1 << ": " << r.summary << "  (" << juce::Time::getMillisecondCounterHiRes() - t0 << " ms)\n";
+        if (auto* out = std::getenv ("MONOBOY_LAYERS_OUT"))   // "capa inicio largo nota", contando desde el inicio de la canción
+        {
+            juce::String txt;
+            for (int l = 0; l < Pattern::numLayers; ++l)
+                for (const auto& n : r.pattern.layer (l)) txt << l << " " << (n.start + r.startBar * 16) << " " << n.length << " " << n.pitch << "\n";
+            juce::File (out).replaceWithText (txt);
+        }
         check (r.ok, "cancion real a capas");
     }
 

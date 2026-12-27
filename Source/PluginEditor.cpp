@@ -272,9 +272,12 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     playWithHostToggle.setColour (juce::ToggleButton::textColourId, Theme::text);
     playWithHostToggle.setTooltip ("Encendido: la melodia suena (y manda MIDI) cuando le das Play en FL. Apagado: solo suena con la barra espaciadora.");
     addAndMakeVisible (playWithHostToggle);
+    stopButton.setButtonText (juce::String::fromUTF8 ("\xe2\x96\xa0"));
+    stopButton.setTooltip ("Detener y regresar al inicio");
+    stopButton.onClick = [this] { proc.stopPreview(); };
     clearButton.onClick = [this] { proc.clearPattern(); };
     saveButton.onClick = [this] { saveMidi(); };
-    for (auto* b : { &playButton, &clearButton, &saveButton }) addAndMakeVisible (b);
+    for (auto* b : { &playButton, &stopButton, &clearButton, &saveButton }) addAndMakeVisible (b);
 
     styleLabel (barsLabel, "Compases");
     styleLabel (octaveLabel, "Octava");
@@ -306,7 +309,7 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     rollViewport.setScrollBarsShown (true, false);
     addAndMakeVisible (rollViewport);
 
-    styleLabel (tipLabel, "Espacio = play/pausa  |  teclas 1-8 = variaciones  |  Clic = poner nota  |  arrastrar = mover  |  borde derecho = alargar  |  clic derecho o doble clic = borrar  |  clic en el teclado = escuchar nota", 12.0f);
+    styleLabel (tipLabel, "Espacio = play/pausa  |  teclas 1-8 = variaciones  |  Clic = poner nota  |  arrastrar = mover  |  borde derecho = alargar  |  clic derecho o doble clic = borrar  |  suelta un .mid aqui para abrirlo", 12.0f);
     addAndMakeVisible (tipLabel);
 
     setResizable (true, true);
@@ -532,12 +535,13 @@ void EscalaLabEditor::resized()
     // ---- Generador: fila 1 ----
     int x = 20;
     generateButton.setBounds (x, 140, 160, 42);  x += 166;
-    styleBox.setBounds (x, 147, 170, 28);         x += 178;
+    styleBox.setBounds (x, 147, 150, 28);         x += 158;
     for (auto& b : variationButtons) { b.setBounds (x, 140, 42, 42); x += 44; }
     x += 6;
-    likeButton.setBounds (x, 140, 92, 42);        x += 94;
-    dislikeButton.setBounds (x, 140, 108, 42);    x += 116;
-    playButton.setBounds (x, 140, 124, 42);       x += 128;
+    likeButton.setBounds (x, 140, 84, 42);        x += 86;
+    dislikeButton.setBounds (x, 140, 102, 42);    x += 108;
+    playButton.setBounds (x, 140, 118, 42);       x += 120;
+    stopButton.setBounds (x, 140, 40, 42);        x += 44;
     clearButton.setBounds (x, 140, juce::jmin (84, w - 24 - x), 42);
 
     // ---- Generador: fila 2 ----
@@ -658,6 +662,7 @@ void EscalaLabEditor::showVoicePanel (bool show)
     voicePanel.setVisible (show);
     voiceButton.setButtonText (show ? "Volver" : "Voz a MIDI");
     if (show) voicePanel.toFront (false);
+    proc.stopPreview();
     grabKeyboardFocus();
 }
 
@@ -672,7 +677,7 @@ void EscalaLabEditor::showSongPanel (bool show)
 bool EscalaLabEditor::isInterestedInFileDrag (const juce::StringArray& files)
 {
     for (auto& f : files)
-        if (juce::File (f).hasFileExtension ("wav;mp3;flac;aif;aiff;ogg"))
+        if (juce::File (f).hasFileExtension ("wav;mp3;flac;aif;aiff;ogg;mid;midi"))
             return true;
     return false;
 }
@@ -680,13 +685,53 @@ bool EscalaLabEditor::isInterestedInFileDrag (const juce::StringArray& files)
 void EscalaLabEditor::filesDropped (const juce::StringArray& files, int, int)
 {
     for (auto& f : files)
-        if (juce::File (f).hasFileExtension ("wav;mp3;flac;aif;aiff;ogg"))
+        if (juce::File (f).hasFileExtension ("mid;midi")) { loadMidiFile (juce::File (f)); return; }
+        else if (juce::File (f).hasFileExtension ("wav;mp3;flac;aif;aiff;ogg"))
         {
             if (voicePanel.isVisible()) { voicePanel.loadFile (juce::File (f), false); return; }
             showSongPanel (true);
             songPanel.startAnalysis (juce::File (f));
             return;
         }
+}
+
+// Un MIDI que sueltas encima: se reparte en capas y queda listo para darle Play.
+void EscalaLabEditor::loadMidiFile (const juce::File& f)
+{
+    double bpm = 0.0;
+    auto r = LayerSplitter::readMidiFile (f, bpm);
+    if (! r.ok)
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "MIDI", r.error, "Entendido", this);
+        return;
+    }
+    // empieza en el compás de la primera nota
+    if (bpm <= 0.0) bpm = 120.0;   // lo que dice el estándar MIDI cuando no trae tempo
+    double first = 1.0e9, last = 0.0;
+    for (const auto& n : r.notes) first = juce::jmin (first, n.start);
+    const double bar = 240.0 / bpm, shift = std::floor (first / bar + 1.0e-6) * bar;
+    for (auto& n : r.notes) { n.start -= shift; n.end -= shift; last = juce::jmax (last, n.end); }
+
+    SplitOptions so;
+    so.bpm = bpm;
+    so.bars = juce::jlimit (1, 16, (int) std::ceil (last / bar - 0.05));
+    auto p = LayerSplitter::split (r, so);
+    p.description = "Tu MIDI: " + f.getFileNameWithoutExtension() + (last > 16.5 * bar ? "  (primeros 16 compases)" : "");
+    proc.stopPreview();
+    proc.setParamValue ("followHost", 0.0f);
+    proc.setParamValue ("bpm", (float) bpm);
+    // la escala de ese MIDI, para que los colores del piano roll ayuden
+    float hist[12] = {};
+    for (int i = 0; i < Pattern::numLayers; ++i)
+        for (const auto& n : p.layer (i)) hist[n.pitch % 12] += (float) n.length;
+    const auto [root, minor] = MelodyDetector::keyOf (hist);
+    proc.setParamValue ("root", (float) root);
+    proc.setParamValue ("scale1", minor ? 1.0f : 0.0f);
+    proc.setParamValue ("scale2", 0.0f);
+    proc.setPattern (p);
+    for (int i = 0; i < Pattern::numLayers; ++i) proc.setLayerOn (i, true);
+    showSongPanel (false);
+    showVoicePanel (false);
 }
 
 void EscalaLabEditor::updateScaleInfo()
@@ -759,11 +804,21 @@ void EscalaLabEditor::timerCallback()
     // si el mouse está sobre el plugin o el plugin tiene el foco, revisamos la tecla directamente.
     const bool enterDown = juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::spaceKey);
     const bool typing = isTypingInTextBox();
-    if (enterDown && ! enterWasDown && isShowing() && (isMouseOver (true) || hasKeyboardFocus (true))
+    if (enterDown && ! enterWasDown && isShowing() && (isMouseOnTop() || hasKeyboardFocus (true))
         && ! typing && ! wasTyping)
         togglePlayFromKey();
     enterWasDown = enterDown;
     wasTyping = typing;
+}
+
+// Después de arrastrar algo a FL, JUCE no se entera de dónde quedó el mouse hasta que se mueve: por eso se revisa la posición.
+bool EscalaLabEditor::isMouseOnTop() const
+{
+    if (isMouseOver (true)) return true;
+    const auto pos = juce::Desktop::getInstance().getMainMouseSource().getScreenPosition();
+    if (! getScreenBounds().toFloat().contains (pos)) return false;
+    auto* peer = getPeer();   // y que no haya otra ventana encima
+    return peer != nullptr && peer->contains (peer->globalToLocal (pos).roundToInt(), true);
 }
 
 bool EscalaLabEditor::isTypingInTextBox() const
@@ -777,6 +832,7 @@ void EscalaLabEditor::togglePlayFromKey()
     const auto now = juce::Time::getMillisecondCounter();
     if (now - lastKeyToggle < 250) return; // que no cuente doble (tecla + revisión)
     lastKeyToggle = now;
+    if (voicePanel.isVisible() && voicePanel.isRecordingNow()) return;
     proc.togglePreview();
 }
 

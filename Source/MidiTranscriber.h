@@ -30,8 +30,14 @@ public:
     static juce::File findFolder();      // carpeta con el programa y su modelo ({} si no está)
     static bool isAvailable();
 
-    // Tarda minutos en canciones largas: llamar desde otro hilo.
-    static Result transcribe (const juce::File& song, std::function<void (float)> progress, std::function<bool()> shouldStop);
+    struct Range { double start = 0.0, length = 0.0; bool drums = true; };   // length 0 = hasta el final
+
+    // Tarda minutos en canciones largas: llamar desde otro hilo. Los tiempos salen contados desde range.start.
+    static Result transcribe (const juce::File& song, std::function<void (float)> progress, std::function<bool()> shouldStop, Range range);
+    static Result transcribe (const juce::File& song, std::function<void (float)> progress, std::function<bool()> shouldStop)
+    {
+        return transcribe (song, std::move (progress), std::move (shouldStop), Range());
+    }
 
     // Lee el texto que escribe el programa.
     static Result parse (const juce::String& text);

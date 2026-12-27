@@ -2,6 +2,15 @@
 
 Plugin VST3 para FL Studio (y otros DAW) que te ayuda a hacer melodías sin saber teoría musical.
 
+## Nuevo en 0.11
+- **Capas de verdad**: "Todo en capas" y "Sacar MIDI" de cada pista ahora usan el lector de MIDI con IA (oye varias notas a la vez) y separan melodía, acordes, bajo y arpegio, cada uno con su color. Antes usaban un detector de una sola nota, aunque el paquete de IA estuviera instalado.
+- **El compás empieza donde debe**: se corrige el "uno" y el tempo según las notas.
+- **Mejor detección de escala**, y un botón con la segunda opción más probable.
+- **Play y ■**: ■ detiene y regresa al inicio; lo que pegas se escucha desde el principio. En Voz a MIDI puedes escuchar las notas (Espacio) antes de pegarlas.
+- **Suelta un archivo .mid** encima del plugin para abrirlo separado en capas.
+- El lector de canciones dice si el lector de MIDI con IA está funcionando.
+- El instalador crea un acceso directo en el escritorio y puede abrir la app al terminar.
+
 ## Nuevo en 0.10
 
 - Lector de canciones: **Sacar MIDI de toda la canción** detecta las notas de todos los instrumentos y la batería, y las deja en un `.mid` con una pista por instrumento para arrastrarlo a FL. Necesita el paquete opcional de IA y tarda varios minutos.

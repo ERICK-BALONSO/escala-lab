@@ -77,6 +77,7 @@ public:
 
     void loadFile (const juce::File& f, bool alreadyIsolated, double songBpm = 0.0, int octave = 0); // songBpm: si viene del lector
     void toggleRecording();
+    bool isRecordingNow() const { return mic.isRecording(); }
 
     std::function<void()> onClose, onPasted;
 
@@ -105,7 +106,7 @@ private:
     double currentBpm() const { return fixedBpm > 0 ? fixedBpm : proc.getEffectiveBpm(); }
 
     juce::TextButton recordButton { "Grabar" }, fileButton { "Elegir audio..." }, pasteButton { "Pegar en el piano roll" },
-                     closeButton { "Cerrar" }, useKeyButton { "Usar esa escala" }, octDown { "-" }, octUp { "+" }, cancelButton { "Cancelar" };
+                     closeButton { "Cerrar" }, useKeyButton { "Usar esa escala" }, octDown { "-" }, octUp { "+" }, cancelButton { "Cancelar" }, playButton { "Escuchar (Espacio)" }, stopButton;
     juce::ComboBox micBox, quantBox;
     juce::ToggleButton snapToggle { "Ajustar a mi escala" }, songToggle { "Es una cancion completa (separar la voz con IA)" };
     juce::Slider sensSlider;

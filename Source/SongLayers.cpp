@@ -1,5 +1,6 @@
 #include "SongLayers.h"
 #include "MelodyDetector.h"
+#include "LayerSplitter.h"
 #include "Scales.h"
 #include <juce_dsp/juce_dsp.h>
 #include <algorithm>
@@ -89,6 +90,39 @@ namespace
         return c;
     }
 
+    float rms (const std::vector<float>& x)
+    {
+        double e = 0; for (float v : x) e += v * v;
+        return x.empty() ? 0.0f : (float) std::sqrt (e / (double) x.size());
+    }
+
+    // Nombra el acorde de cada medio compás a partir de las notas de acordes, bajo y arpegio.
+    void nameChords (Pattern& p, const std::array<bool, 12>& keyMask)
+    {
+        static const char* names[] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
+        juce::StringArray found;
+        p.barChordTones.assign ((size_t) (p.lengthSteps / 16), {});
+        for (int s = 0; s < p.lengthSteps; s += 8)
+        {
+            std::array<float, 12> c {};
+            std::array<bool, 12> used {};
+            for (int l : { 1, 2, 3 })
+                for (const auto& n : p.layer (l))
+                {
+                    const double both = juce::jmin (n.start + n.length, s + 8.0) - juce::jmax (n.start, (double) s);
+                    if (both <= 0) continue;
+                    c[(size_t) (n.pitch % 12)] += (float) both;
+                    used[(size_t) (n.pitch % 12)] = true;
+                }
+            if (std::count (used.begin(), used.end(), true) < 3) continue;   // con menos de 3 notas no se sabe
+            const auto [root, minor] = SongLayers::bestChord (c, keyMask);
+            for (int t : { 0, minor ? 3 : 4, 7 }) p.barChordTones[(size_t) (s / 16)][(size_t) ((root + t) % 12)] = true;
+            const auto name = juce::String (names[root]) + (minor ? "m" : "");
+            if (found.isEmpty() || found[found.size() - 1] != name) found.add (name);
+        }
+        p.chordNames = found.joinIntoString (" - ");
+    }
+
     std::vector<MelodyNote> clipTo (std::vector<MelodyNote> v, int lengthSteps)
     {
         v.erase (std::remove_if (v.begin(), v.end(), [&] (const MelodyNote& n) { return n.start >= lengthSteps; }), v.end());
@@ -139,7 +173,7 @@ LayerResult SongLayers::transcribe (const SongAnalysis& a, const LayerOptions& o
 {
     LayerResult res;
     if (! shouldStop) shouldStop = [] { return false; };
-    if (! a.ok || ! a.stemsReady) { res.error = "Primero separa las pistas de la cancion."; return res; }
+    if (! a.ok || (! a.stemsReady && opt.only == juce::File())) { res.error = "Primero separa las pistas de la cancion."; return res; }
 
     const int bars = juce::jlimit (1, 16, opt.bars);
     const int total = totalBars (a);
@@ -174,11 +208,58 @@ LayerResult SongLayers::transcribe (const SongAnalysis& a, const LayerOptions& o
     DetectOptions o;
     o.bpm = a.bpm;
     o.quantize = 1;
-    o.snapToScale = true;
+    o.snapToScale = a.keyConfidence > 0.6f;   // si no es segura la escala, mejor dejar las notas como suenan
     o.scaleMask = keyMask;
     o.startAtFirstNote = false;
 
+    // ---- 1b. Con el motor de IA: oye varias notas a la vez y las reparte en capas ----
+    if (MidiTranscriber::isAvailable() && (opt.only.existsAsFile() || a.source.existsAsFile()))
+    {
+        const bool onlyOne = opt.only != juce::File();
+        double rate = 44100.0;
+        // la voz se lee aparte, pero solo si de verdad alguien canta en esta parte
+        std::vector<float> voice;
+        if (! onlyOne && a.aiStems)
+        {
+            voice = readMono (a.vocals, t0, len, rate);
+            double r2 = 44100.0;
+            if (rms (voice) < 0.15f * rms (readMono (a.instrumental, t0, len, r2))) voice.clear();
+        }
+        const auto song = onlyOne ? opt.only : (a.aiStems ? a.instrumental : a.source);
+        MidiTranscriber::Range range;
+        range.start = juce::jmax (0.0, t0 - bs * 0.5);   // medio compás de más, por si el "uno" no está justo ahí
+        range.length = t0 + len + bs * 0.5 - range.start;
+        range.drums = false;
+        auto notes = MidiTranscriber::transcribe (song, opt.progress, shouldStop, range);
+        if (shouldStop()) return res;
+
+        std::vector<MelodyNote> sung;
+        if (! voice.empty())
+            sung = clipTo (MelodyDetector::toNotes (MelodyDetector::track (voice.data(), (int) voice.size(), rate, shouldStop), o).pattern.notes, L);
+        if (notes.ok || ! sung.empty())
+        {
+            SplitOptions so;
+            const auto grid = LayerSplitter::findGrid (notes, a.bpm, t0 - range.start);
+            for (auto& n : notes.notes) { n.start -= grid.start; n.end -= grid.start; }
+            const double sungShift = (t0 - range.start - grid.start) / (bs / 16.0);   // la voz se mueve igual que lo demás
+            for (auto& n : sung) n.start = std::round (n.start + sungShift);
+            sung = clipTo (sung, L);
+            so.bpm = grid.bpm; so.bars = bars;
+            so.melodyIsApart = ! sung.empty();
+            so.everythingIsBass = onlyOne && opt.only == a.bass;
+            const auto style = p.styleId;
+            p = LayerSplitter::split (notes, so);
+            p.styleId = style;
+            if (! sung.empty()) p.notes = sung;
+            nameChords (p, keyMask);
+            res.usedEngine = true;
+        }
+        else { res.error = notes.error; return res; }
+    }
+    if (shouldStop()) return res;
+
     // ---- 2. Melodía (de la voz) ----
+    if (! res.usedEngine)
     {
         double rate = 44100.0;
         const auto x = readMono (voiceFile, t0, len, rate);
@@ -193,7 +274,7 @@ LayerResult SongLayers::transcribe (const SongAnalysis& a, const LayerOptions& o
 
     // ---- 3. Bajo ----
     double bassRate = 44100.0;
-    const auto bassAudio = readMono (a.bass, t0, len, bassRate);
+    const auto bassAudio = res.usedEngine ? std::vector<float>() : readMono (a.bass, t0, len, bassRate);
     if (! bassAudio.empty())
     {
         auto ob = o;
@@ -208,6 +289,7 @@ LayerResult SongLayers::transcribe (const SongAnalysis& a, const LayerOptions& o
 
     // ---- 4. Acordes (de la parte de melodía y acordes + un poco del bajo) ----
     juce::StringArray chordNames;
+    if (! res.usedEngine)
     {
         double rate = 44100.0;
         const auto x = readMono (a.melodic, t0, len, rate);
@@ -268,7 +350,7 @@ LayerResult SongLayers::transcribe (const SongAnalysis& a, const LayerOptions& o
     if (shouldStop()) return res;
 
     // ---- 5. Arreglos: lo que tocan los otros instrumentos (solo con IA, porque sin IA ahí va la voz) ----
-    if (a.aiStems)
+    if (a.aiStems && ! res.usedEngine)
     {
         double rate = 44100.0;
         const auto x = readMono (a.melodic, t0, len, rate);
@@ -283,13 +365,12 @@ LayerResult SongLayers::transcribe (const SongAnalysis& a, const LayerOptions& o
         }
     }
 
-    p.chordNames = chordNames.joinIntoString (" - ");
+    if (! res.usedEngine) p.chordNames = chordNames.joinIntoString (" - ");
     p.description = "De la cancion: " + a.songName + "  |  compases " + juce::String (startBar + 1) + "-" + juce::String (startBar + bars)
                     + (p.chordNames.isNotEmpty() ? "  |  " + p.chordNames : juce::String());
-    res.summary = "Melodia: " + juce::String ((int) p.notes.size()) + " notas,  acordes: "
-                  + (p.chordNames.isNotEmpty() ? p.chordNames : juce::String ("-"))
-                  + ",  bajo: " + juce::String ((int) p.bass.size()) + " notas"
-                  + (a.aiStems ? ",  arreglos: " + juce::String ((int) p.arp.size()) + " notas" : juce::String());
+    auto count = [] (const std::vector<MelodyNote>& v) { return juce::String ((int) v.size()) + " notas"; };
+    res.summary = "Melodia: " + count (p.notes) + ",  acordes: " + (p.chordNames.isNotEmpty() ? p.chordNames : count (p.chords))
+                  + ",  bajo: " + count (p.bass) + ",  arpegio: " + count (p.arp);
     res.pattern = std::move (p);
     res.ok = res.pattern.notes.size() + res.pattern.chords.size() + res.pattern.bass.size() + res.pattern.arp.size() > 0;
     if (! res.ok) res.error = "No encontre notas claras en esa parte. Prueba otra parte de la cancion.";

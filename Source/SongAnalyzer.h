@@ -15,6 +15,7 @@ struct SongAnalysis
     bool ok = false;
     juce::String error;
     juce::String songName;
+    juce::File source;                 // el archivo original
     double lengthSeconds = 0.0;
 
     int root = 0;              // 0 = Do ... 11 = Si

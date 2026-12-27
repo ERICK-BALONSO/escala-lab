@@ -5,6 +5,7 @@
 #include "Theme.h"
 #include "SongPanel.h"
 #include "VoicePanel.h"
+#include "LayerSplitter.h"
 
 // Pad de 16 pasos donde marcas el ritmo de ejemplo.
 class RhythmPad : public juce::Component
@@ -98,6 +99,8 @@ private:
     void saveMidi();
     void previewNote (int pitch);
     void togglePlayFromKey();
+    void loadMidiFile (const juce::File& f);
+    bool isMouseOnTop() const;
     bool isTypingInTextBox() const;
     bool enterWasDown = false, wasTyping = false, settingBpmFromCode = false;
     juce::uint32 lastKeyToggle = 0;
@@ -114,7 +117,7 @@ private:
 
     juce::TextButton generateButton { "Generar melodias" };
     std::array<juce::TextButton, EscalaLabProcessor::numVariations> variationButtons;
-    juce::TextButton playButton { "Play (Espacio)" }, clearButton { "Limpiar" }, saveButton { "Guardar .mid" };
+    juce::TextButton playButton { "Play (Espacio)" }, stopButton, clearButton { "Limpiar" }, saveButton { "Guardar .mid" };
     juce::TextButton likeButton { "Me gusta" }, dislikeButton { "No me gusta" };
     juce::ComboBox presetBox;
     juce::TextButton savePresetButton { "+" }, midiHelpButton { "MIDI directo a FL" };
