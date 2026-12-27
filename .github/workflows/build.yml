@@ -8,7 +8,54 @@ permissions:
   contents: write
 
 jobs:
+  # Programa aparte que saca el MIDI de una cancion. Usa Windows 2022 porque el clang-cl
+  # de windows-latest es mas viejo que el que pide su Visual Studio.
+  midi:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Guardar el lector de MIDI entre compilaciones
+        uses: actions/cache@v4
+        id: midicache
+        with:
+          path: build/IA-MIDI
+          key: midi-${{ hashFiles('helper/**', 'tools/fetch_dettato.py') }}
+      - name: Compilar el lector de MIDI (Dettato)
+        if: steps.midicache.outputs.cache-hit != 'true'
+        shell: cmd
+        run: |
+          rem Las versiones por procesador (GGS_CPU_VARIANTS) solo se pueden compilar con clang-cl
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VSDIR=%%i
+          call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          set LLVM=C:/Program Files/LLVM/bin
+          cmake -S helper -B buildmidi -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER="%LLVM%/clang-cl.exe" -DCMAKE_CXX_COMPILER="%LLVM%/clang-cl.exe" -DCMAKE_LINKER="%LLVM%/lld-link.exe" || exit /b 1
+          cmake --build buildmidi --target monoboy_midi || exit /b 1
+      - name: Descargar el modelo del lector de MIDI
+        if: steps.midicache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/IA-MIDI | Out-Null
+          Copy-Item buildmidi/monoboy_midi.exe build/IA-MIDI/
+          Copy-Item buildmidi/LICENSE-*.txt, buildmidi/NOTICE-*.txt build/IA-MIDI/
+          python tools/fetch_dettato.py build/IA-MIDI
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem build/IA-MIDI
+      - name: Probar el lector de MIDI en Windows
+        shell: pwsh
+        run: |
+          python -c "import math,struct;sr=44100;f=[261.63,329.63,392.0,523.25];open('notas.f32','wb').write(b''.join(struct.pack('<f',0.3*math.exp(-3*((i/sr)%1))*sum(math.sin(2*math.pi*f[int(i/sr)%4]*h*i/sr)/h for h in (1,2,3))) for i in range(sr*8)))"
+          $p = Start-Process -FilePath build/IA-MIDI/monoboy_midi.exe -ArgumentList 'build/IA-MIDI/dettato-f16.gguf','notas.f32','44100','notas.txt' -Wait -PassThru -NoNewWindow
+          Get-Content notas.txt
+          if ($p.ExitCode -ne 0 -or -not (Select-String -Path notas.txt -Pattern '^N ' -Quiet)) { Write-Host "El lector de MIDI fallo: $($p.ExitCode)"; exit 1 }
+      - name: Compartir el lector de MIDI
+        uses: actions/upload-artifact@v4
+        with:
+          name: lector-midi
+          path: build/IA-MIDI
+          retention-days: 3
+
   build:
+    needs: midi
     strategy:
       fail-fast: false   # si Mac falla, Windows sigue
       matrix:
@@ -79,41 +126,12 @@ jobs:
           $env:MONOBOY_AI_TEST = "mix.wav|mix.wav"
           $exe = Get-ChildItem -Recurse buildtest -Filter EscalaLabTests.exe | Select-Object -First 1
           & $exe.FullName 2>&1 | Select-String -Pattern "IA:|TODO|HAY|FALLA"
-      - name: Guardar el lector de MIDI entre compilaciones
+      - name: Traer el lector de MIDI
         if: runner.os == 'Windows'
-        uses: actions/cache@v4
-        id: midicache
+        uses: actions/download-artifact@v4
         with:
+          name: lector-midi
           path: build/IA-MIDI
-          key: midi-${{ hashFiles('helper/**', 'tools/fetch_dettato.py') }}
-      - name: Compilar el lector de MIDI (Dettato)
-        if: runner.os == 'Windows' && steps.midicache.outputs.cache-hit != 'true'
-        shell: cmd
-        run: |
-          rem Las versiones por procesador (GGS_CPU_VARIANTS) solo se pueden compilar con clang-cl
-          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VSDIR=%%i
-          call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
-          set LLVM=C:/Program Files/LLVM/bin
-          cmake -S helper -B buildmidi -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER="%LLVM%/clang-cl.exe" -DCMAKE_CXX_COMPILER="%LLVM%/clang-cl.exe" -DCMAKE_LINKER="%LLVM%/lld-link.exe" || exit /b 1
-          cmake --build buildmidi --target monoboy_midi || exit /b 1
-      - name: Descargar el modelo del lector de MIDI
-        if: runner.os == 'Windows' && steps.midicache.outputs.cache-hit != 'true'
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force build/IA-MIDI | Out-Null
-          Copy-Item buildmidi/monoboy_midi.exe build/IA-MIDI/
-          Copy-Item buildmidi/LICENSE-*.txt, buildmidi/NOTICE-*.txt build/IA-MIDI/
-          python tools/fetch_dettato.py build/IA-MIDI
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          Get-ChildItem build/IA-MIDI
-      - name: Probar el lector de MIDI en Windows
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          python -c "import math,struct;sr=44100;f=[261.63,329.63,392.0,523.25];open('notas.f32','wb').write(b''.join(struct.pack('<f',0.3*math.exp(-3*((i/sr)%1))*sum(math.sin(2*math.pi*f[int(i/sr)%4]*h*i/sr)/h for h in (1,2,3))) for i in range(sr*8)))"
-          $p = Start-Process -FilePath build/IA-MIDI/monoboy_midi.exe -ArgumentList 'build/IA-MIDI/dettato-f16.gguf','notas.f32','44100','notas.txt' -Wait -PassThru -NoNewWindow
-          Get-Content notas.txt
-          if ($p.ExitCode -ne 0 -or -not (Select-String -Path notas.txt -Pattern '^N ' -Quiet)) { Write-Host "El lector de MIDI fallo: $($p.ExitCode)"; exit 1 }
       - name: Crear instalador (.exe)
         if: runner.os == 'Windows'
         shell: pwsh
