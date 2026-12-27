@@ -1,5 +1,5 @@
 # monoboy_midi: programa aparte que pasa una canción completa a MIDI (motor Dettato, Apache-2.0).
-# Va en el paquete de IA, no dentro del plugin. Necesita C++23 (Visual Studio 2022, GCC 13).
+# Va en el paquete de IA, no dentro del plugin. Necesita C++23. En Windows se compila con clang-cl y Ninja.
 cmake_minimum_required(VERSION 3.24)
 project(monoboy_midi LANGUAGES C CXX)
 

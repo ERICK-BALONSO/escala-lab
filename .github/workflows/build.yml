@@ -88,14 +88,20 @@ jobs:
           key: midi-${{ hashFiles('helper/**', 'tools/fetch_dettato.py') }}
       - name: Compilar el lector de MIDI (Dettato)
         if: runner.os == 'Windows' && steps.midicache.outputs.cache-hit != 'true'
+        shell: cmd
+        run: |
+          rem Las versiones por procesador (GGS_CPU_VARIANTS) solo se pueden compilar con clang-cl
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VSDIR=%%i
+          call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          set LLVM=C:/Program Files/LLVM/bin
+          cmake -S helper -B buildmidi -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER="%LLVM%/clang-cl.exe" -DCMAKE_CXX_COMPILER="%LLVM%/clang-cl.exe" -DCMAKE_LINKER="%LLVM%/lld-link.exe" || exit /b 1
+          cmake --build buildmidi --target monoboy_midi || exit /b 1
+      - name: Descargar el modelo del lector de MIDI
+        if: runner.os == 'Windows' && steps.midicache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
-          cmake -S helper -B buildmidi
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          cmake --build buildmidi --config Release --target monoboy_midi
-          if ($LASTEXITCODE -ne 0) { exit 1 }
           New-Item -ItemType Directory -Force build/IA-MIDI | Out-Null
-          Copy-Item buildmidi/Release/monoboy_midi.exe build/IA-MIDI/
+          Copy-Item buildmidi/monoboy_midi.exe build/IA-MIDI/
           Copy-Item buildmidi/LICENSE-*.txt, buildmidi/NOTICE-*.txt build/IA-MIDI/
           python tools/fetch_dettato.py build/IA-MIDI
           if ($LASTEXITCODE -ne 0) { exit 1 }
