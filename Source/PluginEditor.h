@@ -7,6 +7,7 @@
 #include "VoicePanel.h"
 #include "LayerSplitter.h"
 #include "MidiClipboard.h"
+#include "FileDrag.h"
 
 // Pad de 16 pasos donde marcas el ritmo de ejemplo.
 class RhythmPad : public juce::Component
@@ -30,14 +31,16 @@ public:
     DragZone (EscalaLabProcessor& p, int whatToExport = 0, juce::String t = {}) : proc (p), what (whatToExport), title (std::move (t)) {}
     void paint (juce::Graphics&) override;
     void mouseDrag (const juce::MouseEvent&) override;
-    void mouseUp (const juce::MouseEvent&) override { dragging = false; repaint(); }
+    void mouseDown (const juce::MouseEvent&) override { moved = false; }
+    void mouseUp (const juce::MouseEvent&) override;
+    std::function<void()> onClick, onRejected;   // clic sin arrastrar / nadie aceptó el archivo
     void mouseEnter (const juce::MouseEvent&) override { setMouseCursor (juce::MouseCursor::DraggingHandCursor); hover = true; repaint(); }
     void mouseExit (const juce::MouseEvent&) override { hover = false; repaint(); }
 private:
     EscalaLabProcessor& proc;
     int what = 0;
     juce::String title;
-    bool dragging = false, hover = false;
+    bool dragging = false, hover = false, moved = false;
 };
 
 // Botón de una capa (melodía, acordes, bajo, arpegio):
@@ -49,6 +52,7 @@ public:
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override { moved = false; }
     void mouseDrag (const juce::MouseEvent&) override;
+    std::function<void (int)> onRejected;   // nadie aceptó el archivo
     void mouseUp (const juce::MouseEvent&) override;
     void mouseEnter (const juce::MouseEvent&) override { hover = true; repaint(); }
     void mouseExit (const juce::MouseEvent&) override { hover = false; repaint(); }
@@ -132,7 +136,7 @@ private:
     void askPresetName();
     void showMidiHelp();
     void showCopyMenu();
-    void copyForFL (int what);   // 0 = todo, 1..4 = una capa
+    void copyForFL (int what, bool afterFailedDrag = false);   // 0 = todo, 1..4 = una capa
     void updateLikeButtons();
 
     juce::Label barsLabel, octaveLabel, densityLabel, jumpsLabel, volumeLabel, styleNameLabel, bpmLabel, descLabel;

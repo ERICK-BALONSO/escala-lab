@@ -1,0 +1,34 @@
+name: Probar arrastre en Windows
+
+on:
+  push:
+    paths: ['Source/FileDrag.*', 'Tests/DragTest.cpp', 'Source/PluginEditor.*', '.github/workflows/arrastre.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  arrastre:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar
+        run: |
+          cmake -B buildtest -DESCALALAB_TESTS=ON
+          cmake --build buildtest --config Release --target DragTest --parallel
+      - name: Arrastrar con el mouse
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem buildtest -Recurse -Filter DragTest.exe | Select-Object -First 1).FullName
+          $bad = 0
+          foreach ($k in 'juce','nuevo','app','incrustado') {
+            $log = Join-Path $env:RUNNER_TEMP "soltado-$k.txt"
+            $t = Start-Process $exe -ArgumentList 'destino',$log -PassThru
+            Start-Sleep 2
+            & $exe origen $k $log
+            if ($LASTEXITCODE -ne 0 -and $k -ne 'juce') { $bad = 1 }   # 'juce' solo es para comparar
+            Stop-Process -Id $t.Id -Force -ErrorAction SilentlyContinue
+          }
+          exit $bad

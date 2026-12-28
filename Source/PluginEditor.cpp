@@ -99,9 +99,13 @@ void LayerButton::mouseDrag (const juce::MouseEvent& e)
     const auto file = proc.exportMidiToTempFile (layer + 1);
     if (! file.existsAsFile()) return;
     dragging = true;
-    juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this,
-                                                                [safe = juce::Component::SafePointer<LayerButton> (this)]
-                                                                { if (safe) { safe->dragging = false; safe->repaint(); } });
+    FileDrag::start (file, this, [safe = juce::Component::SafePointer<LayerButton> (this)] (bool dropped)
+    {
+        if (! safe) return;
+        safe->dragging = false;
+        safe->repaint();
+        if (! dropped && safe->onRejected) safe->onRejected (safe->layer + 1);
+    });
 }
 
 void LayerButton::mouseUp (const juce::MouseEvent& e)
@@ -135,9 +139,21 @@ void DragZone::mouseDrag (const juce::MouseEvent& e)
     const auto file = proc.exportMidiToTempFile (what);
     if (! file.existsAsFile()) return;
     dragging = true;
-    juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this,
-                                                                [safe = juce::Component::SafePointer<DragZone> (this)]
-                                                                { if (safe) { safe->dragging = false; safe->repaint(); } });
+    moved = true;
+    FileDrag::start (file, this, [safe = juce::Component::SafePointer<DragZone> (this)] (bool dropped)
+    {
+        if (! safe) return;
+        safe->dragging = false;
+        safe->repaint();
+        if (! dropped && safe->onRejected) safe->onRejected();
+    });
+}
+
+void DragZone::mouseUp (const juce::MouseEvent& e)
+{
+    dragging = false;
+    repaint();
+    if (! moved && getLocalBounds().contains (e.getPosition()) && onClick) onClick();   // solo le dieron clic
 }
 
 // ================= Pantalla de inicio =================
@@ -361,6 +377,12 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
 
     // ---- Arrastrar y MIDI directo ----
     addAndMakeVisible (dragZone);
+    if (MidiClipboard::isSupported())
+    {
+        dragZone.onClick = [this] { showCopyMenu(); };
+        dragZone.onRejected = [this] { copyForFL (0, true); };
+        for (auto& b : layerButtons) b.onRejected = [this] (int what) { copyForFL (what, true); };
+    }
     // ---- Capas ----
     layersLabel.setText ("Capas:", juce::dontSendNotification);
     layersLabel.setColour (juce::Label::textColourId, Theme::text);
@@ -683,6 +705,7 @@ void EscalaLabEditor::showSongPanel (bool show)
 
 bool EscalaLabEditor::isInterestedInFileDrag (const juce::StringArray& files)
 {
+    if (FileDrag::isActive()) return false;   // es nuestro propio MIDI de camino a FL
     for (auto& f : files)
         if (juce::File (f).hasFileExtension ("wav;mp3;flac;aif;aiff;ogg;mid;midi"))
             return true;
@@ -757,17 +780,17 @@ void EscalaLabEditor::showCopyMenu()
                      [safe = juce::Component::SafePointer<EscalaLabEditor> (this)] (int r) { if (safe && r > 0) safe->copyForFL (r - 1); });
 }
 
-void EscalaLabEditor::copyForFL (int what)
+void EscalaLabEditor::copyForFL (int what, bool afterFailedDrag)
 {
     const auto midi = MelodyGenerator::midiForClipboard (proc.getPlaybackPattern(), proc.getEffectiveBpm(), what);
     const bool ok = MidiClipboard::copy (midi);
     copyButton.setButtonText (ok ? "Copiado! Ctrl+Shift+V en FL" : midi.isEmpty() ? "No hay notas" : "No se pudo, intenta otra vez");
     juce::Timer::callAfterDelay (6000, [safe = juce::Component::SafePointer<EscalaLabEditor> (this)]
                                  { if (safe) safe->copyButton.setButtonText ("Copiar para FL"); });
-    if (! ok || copyHelpShown) return;
+    if (! ok || (copyHelpShown && ! afterFailedDrag)) return;
     copyHelpShown = true;
-    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Notas copiadas",
-                                            "Ahora en FL Studio:\n\n"
+    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, afterFailedDrag ? "Ahi no se pudo soltar" : "Notas copiadas",
+                                            juce::String (afterFailedDrag ? "No importa, ya copie las notas. " : "") + "Ahora en FL Studio:\n\n"
                                             "1. Clic derecho en tu instrumento > Piano roll.\n"
                                             "2. Presiona Ctrl + Shift + V.\n"
                                             "3. Si sale una ventana, pica Accept.\n\n"

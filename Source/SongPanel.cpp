@@ -1,4 +1,5 @@
 #include "SongPanel.h"
+#include "FileDrag.h"
 #include "Theme.h"
 #include "AiSeparator.h"
 
@@ -60,8 +61,7 @@ void StemChip::mouseDrag (const juce::MouseEvent& e)
 {
     if (dragging || ! file.existsAsFile() || e.getDistanceFromDragStart() < 6) return;
     dragging = true;
-    juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this,
-        [safe = juce::Component::SafePointer<StemChip> (this)] { if (safe) safe->dragging = false; });
+    FileDrag::start (file, this, [safe = juce::Component::SafePointer<StemChip> (this)] (bool) { if (safe) safe->dragging = false; });
 }
 
 // ================= FullMidiChip =================
@@ -95,8 +95,7 @@ void FullMidiChip::mouseDrag (const juce::MouseEvent& e)
 {
     if (dragging || ! file.existsAsFile() || e.getDistanceFromDragStart() < 6) return;
     dragging = true;
-    juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this,
-        [safe = juce::Component::SafePointer<FullMidiChip> (this)] { if (safe) safe->dragging = false; });
+    FileDrag::start (file, this, [safe = juce::Component::SafePointer<FullMidiChip> (this)] (bool) { if (safe) safe->dragging = false; });
 }
 
 struct SongPanel::FullMidiJob : public juce::Thread
