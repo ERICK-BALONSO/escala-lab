@@ -264,7 +264,8 @@ juce::File EscalaLabProcessor::exportMidiToTempFile (int what)
                         + juce::String (Scales::all()[(size_t) getScale1()].name).removeCharacters (" ()")
                         + "_v" + juce::String (getSelectedVariation() + 1)
                         + (what == 1 ? "_melodia" : what == 2 ? "_acordes" : what == 3 ? "_bajo" : what == 4 ? "_arpegio" : "") + ".mid";
-    const auto file = dir.getChildFile (name);
+    auto file = dir.getChildFile (name);
+    if (file.existsAsFile() && ! file.deleteFile()) file = file.getNonexistentSibling();   // FL todavía lo tiene abierto
     if (MelodyGenerator::writeMidiFile (getPlaybackPattern(), getEffectiveBpm(), file, what))
         return file;
     return {};
