@@ -2,8 +2,8 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 // Arrastrar un archivo hacia FL Studio (u otro programa).
-// En Windows se hace como lo hace el Explorador de archivos, en el hilo de la ventana. JUCE lo hace
-// desde un hilo aparte, y si un arrastre se queda atorado ya no vuelve a salir ninguno.
+// En Windows usa el mismo objeto que el Explorador de archivos, y un hilo nuevo por cada arrastre:
+// ni se congela la ventana mientras FL responde, ni un arrastre atorado impide los siguientes.
 class FileDrag
 {
 public:

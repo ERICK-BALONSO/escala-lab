@@ -61,7 +61,7 @@ struct FakeFL : IDropTarget
             got = juce::String (name);
             ReleaseStgMedium (&m);
         }
-        std::thread ([] { Sleep (1200); if (auto w = FindWindowW (nullptr, L"Import MIDI")) PostMessageW (w, WM_COMMAND, IDOK, 0); }).detach();
+        std::thread ([ms = wait] { Sleep (ms); if (auto w = FindWindowW (nullptr, L"Import MIDI")) PostMessageW (w, WM_COMMAND, IDOK, 0); }).detach();
         MessageBoxW (nullptr, L"Import MIDI", L"Import MIDI", MB_OK);
         ++drops;
         *e = DROPEFFECT_COPY;
@@ -69,6 +69,7 @@ struct FakeFL : IDropTarget
     }
     juce::String got;
     int drops = 0;
+    DWORD wait = 1200;
 };
 
 static void mouse (DWORD flags, int x, int y)
@@ -116,6 +117,53 @@ int main (int argc, char** argv)
         juce::Timer::callAfterDelay (40000, [mm] { mm->stopDispatchLoop(); });
         mm->runDispatchLoop();
         return 0;
+    }
+
+    if (mode == "destino-lento")   // otro programa que tarda en responder, como FL con su ventana de importar abierta
+    {
+        OleInitialize (nullptr);
+        WNDCLASSW wc {}; wc.lpfnWndProc = DefWindowProcW; wc.lpszClassName = L"Lento"; wc.hInstance = GetModuleHandleW (nullptr);
+        RegisterClassW (&wc);
+        auto w = CreateWindowExW (WS_EX_TOPMOST, L"Lento", L"Lento", WS_POPUP | WS_VISIBLE, GetSystemMetrics (SM_CXSCREEN) - 310, 20, 300, 400, nullptr, nullptr, wc.hInstance, nullptr);
+        FakeFL target;
+        target.wait = 6000;
+        RegisterDragDrop (w, &target);
+        juce::Timer::callAfterDelay (30000, [mm] { mm->stopDispatchLoop(); });
+        mm->runDispatchLoop();
+        ExitProcess (0);
+    }
+
+    if (mode == "vivo")   // ¿nuestra ventana sigue viva mientras el otro programa no responde?
+    {
+        auto src = std::make_unique<Source> (false);
+        src->addToDesktop (juce::ComponentPeer::windowAppearsOnTaskbar);
+        src->setTopLeftPosition (0, 0);
+        src->setVisible (true);
+        src->toFront (true);
+        int beats = 0, during = 0;
+        struct Beat : juce::Timer { std::function<void()> f; void timerCallback() override { f(); } } beat;
+        beat.f = [&] { ++beats; };
+        beat.startTimer (50);
+        std::thread driver ([&]
+        {
+            Sleep (1500);
+            const int tx = GetSystemMetrics (SM_CXSCREEN) - 160, ty = 220;
+            mouse (0, 150, 100); mouse (MOUSEEVENTF_LEFTDOWN, 150, 100);
+            for (int i = 1; i <= 25; ++i) mouse (0, 150 + (tx - 150) * i / 25, 100 + (ty - 100) * i / 25);
+            Sleep (300);
+            mouse (MOUSEEVENTF_LEFTUP, tx, ty);
+            Sleep (1000);
+            const int before = beats;
+            Sleep (2000);
+            during = beats - before;
+            juce::MessageManager::callAsync ([mm] { mm->stopDispatchLoop(); });
+        });
+        mm->runDispatchLoop();
+        driver.join();
+        const bool ok = src->started && during > 15 && ! FileDrag::isActive();
+        std::cout << (ok ? "OK   " : "FALLA ") << "la ventana sigue viva mientras el otro programa no responde: " << during << " latidos en 2 s\n";
+        std::cout.flush();
+        ExitProcess (ok ? 0 : 1);
     }
 
     if (mode == "fl")

@@ -1,4 +1,7 @@
 #include "FileDrag.h"
+#include <atomic>
+#include <memory>
+#include <thread>
 
 namespace { bool active = false; }   // solo hilo de la interfaz
 
@@ -32,32 +35,83 @@ namespace
     }
 }
 
+namespace
+{
+    bool buttonDown() { return (GetAsyncKeyState (GetSystemMetrics (SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000) != 0; }
+
+    // El arrastre completo, en su propio hilo. Windows no regresa hasta que el otro programa termina de recibir
+    // el archivo, y FL puede tener abierta su ventana de "Import MIDI": aquí esa espera no congela el plugin.
+    // Un hilo nuevo cada vez: si uno se queda esperando, el siguiente arrastre sale igual.
+    void dragOnThisThread (const juce::File& file, std::atomic<int>& result)
+    {
+        const bool ole = SUCCEEDED (OleInitialize (nullptr));
+        bool dropped = false;
+        if (auto* data = shellObjectFor (file))
+        {
+            DWORD effect = DROPEFFECT_NONE;
+            dropped = SHDoDragDrop (nullptr, data, nullptr, DROPEFFECT_COPY | DROPEFFECT_LINK, &effect) == DRAGDROP_S_DROP && effect != DROPEFFECT_NONE;
+            data->Release();
+        }
+        if (ole) OleUninitialize();
+        result = dropped ? 1 : 0;
+    }
+
+    // Vigila desde la interfaz: al soltar el botón la ventana regresa enseguida, aunque el otro programa siga ocupado.
+    struct Watcher : private juce::Timer
+    {
+        Watcher (juce::Component* source, std::function<void (bool)> d) : done (std::move (d))
+        {
+            host = dynamic_cast<juce::Component*> (source->findParentComponentOfClass<FileDrag::Host>());
+            if (auto* h = dynamic_cast<FileDrag::Host*> (host.getComponent())) h->fileDragStarted();
+            startTimer (50);
+        }
+
+        void timerCallback() override
+        {
+            const int r = result->load();
+            released = buttonDown() ? 0 : released + 1;
+            if (! ended && (r >= 0 || released >= 6))
+            {
+                ended = true;
+                active = false;
+                if (auto* h = dynamic_cast<FileDrag::Host*> (host.getComponent())) h->fileDragEnded();
+            }
+            if (r >= 0 || ++ticks > 20 * 300)   // tras 5 minutos ya no importa la respuesta
+            {
+                stopTimer();
+                if (r >= 0 && done) done (r == 1);
+                delete this;
+            }
+        }
+
+        std::shared_ptr<std::atomic<int>> result = std::make_shared<std::atomic<int>> (-1);
+        std::function<void (bool)> done;
+        juce::Component::SafePointer<juce::Component> host;
+        int released = 0, ticks = 0;
+        bool ended = false;
+    };
+}
+
 void FileDrag::start (const juce::File& file, juce::Component* source, std::function<void (bool)> done)
 {
     if (active) return;
     active = true;
-    // después de terminar el evento del mouse: el arrastre no regresa hasta que sueltas
+
+    // Si quitas el plugin mientras un arrastre sigue esperando, Windows no debe descargar este código.
+    static const bool pinned = []
+    {
+        HMODULE m = nullptr;
+        return GetModuleHandleExW (GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR> (&buttonDown), &m) != 0;
+    }();
+    juce::ignoreUnused (pinned);
+
+    // después de terminar el evento del mouse
     juce::MessageManager::callAsync ([file, done, safe = juce::Component::SafePointer<juce::Component> (source)]
     {
-        bool dropped = false;
-        const bool ole = SUCCEEDED (OleInitialize (nullptr));
-        if (safe != nullptr && (GetAsyncKeyState (GetSystemMetrics (SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000) != 0)
-            if (auto* data = shellObjectFor (file))
-            {
-                auto* peer = safe->getPeer();
-                DWORD effect = DROPEFFECT_NONE;
-                ReleaseCapture();
-                auto* host = safe->findParentComponentOfClass<Host>();
-                const juce::WeakReference<juce::Component> hostAlive (dynamic_cast<juce::Component*> (host));
-                if (host != nullptr) host->fileDragStarted();
-                const auto r = SHDoDragDrop (peer != nullptr ? (HWND) peer->getNativeHandle() : nullptr, data, nullptr, DROPEFFECT_COPY | DROPEFFECT_LINK, &effect);
-                dropped = r == DRAGDROP_S_DROP && effect != DROPEFFECT_NONE;
-                data->Release();
-                if (host != nullptr && hostAlive != nullptr) host->fileDragEnded();
-            }
-        if (ole) OleUninitialize();
-        active = false;
-        if (done) done (dropped);
+        if (safe == nullptr || ! buttonDown()) { active = false; if (done) done (true); return; }   // ya lo soltaste: no es un rechazo
+        ReleaseCapture();
+        auto* w = new Watcher (safe, done);   // se borra solo
+        std::thread ([file, result = w->result] { dragOnThisThread (file, *result); }).detach();
     });
 }
 

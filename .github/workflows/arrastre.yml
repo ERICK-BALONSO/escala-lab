@@ -31,6 +31,10 @@ jobs:
             if ($LASTEXITCODE -ne 0 -and $k -ne 'juce') { $bad = 1 }   # 'juce' solo es para comparar
             Stop-Process -Id $t.Id -Force -ErrorAction SilentlyContinue
           }
+          $t = Start-Process $exe -ArgumentList 'destino-lento' -PassThru
+          Start-Sleep 2
+          & $exe vivo; if ($LASTEXITCODE -ne 0) { $bad = 1 }
+          Stop-Process -Id $t.Id -Force -ErrorAction SilentlyContinue
           & $exe fl; if ($LASTEXITCODE -ne 0) { $bad = 1 }
           exit $bad
       - name: Copiar en un programa y pegar en otro
