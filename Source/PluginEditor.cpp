@@ -409,6 +409,7 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     copyButton.onClick = [this] { showCopyMenu(); };
     addChildComponent (copyButton);
     copyButton.setVisible (MidiClipboard::isSupported());
+    if (MidiClipboard::isSupported()) FlScript::install (FlScript::findFolders());   // que FL ya lo tenga en su lista
 
     // ---- Lector de canciones ----
     songButton.setColour (juce::TextButton::buttonColourId, Theme::accent1);
@@ -782,8 +783,11 @@ void EscalaLabEditor::showCopyMenu()
 
 void EscalaLabEditor::copyForFL (int what, bool afterFailedDrag)
 {
-    const auto midi = MelodyGenerator::midiForClipboard (proc.getPlaybackPattern(), proc.getEffectiveBpm(), what);
-    const bool ok = MidiClipboard::copy (midi);
+    const auto p = proc.getPlaybackPattern();
+    const auto midi = MelodyGenerator::midiForClipboard (p, proc.getEffectiveBpm(), what);
+    const bool copied = MidiClipboard::copy (midi);
+    const bool script = FlScript::send (p, what, FlScript::findFolders());   // el otro camino: menú de scripts del piano roll
+    const bool ok = copied || script;
     copyButton.setButtonText (ok ? "Copiado! Ctrl+Shift+V en FL" : midi.isEmpty() ? "No hay notas" : "No se pudo, intenta otra vez");
     juce::Timer::callAfterDelay (6000, [safe = juce::Component::SafePointer<EscalaLabEditor> (this)]
                                  { if (safe) safe->copyButton.setButtonText ("Copiar para FL"); });
@@ -794,6 +798,9 @@ void EscalaLabEditor::copyForFL (int what, bool afterFailedDrag)
                                             "1. Clic derecho en tu instrumento > Piano roll.\n"
                                             "2. Presiona Ctrl + Shift + V.\n"
                                             "3. Si sale una ventana, pica Accept.\n\n"
+                                            + juce::String (script ? "Si no se pega: en el piano roll abre Tools (la llave) > Script > MonoBoy-Lab.\n"
+                                                                     "Despues basta con Ctrl + Alt + Y. Si no aparece, reinicia FL una vez.\n\n" : "") +
+                                            
                                             "Para otra capa, copiala aqui y pegala en otro instrumento.", "Entendido", this);
 }
 

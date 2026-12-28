@@ -8,6 +8,7 @@
 #include "LayerSplitter.h"
 #include "MidiClipboard.h"
 #include "FileDrag.h"
+#include "FlScript.h"
 
 // Pad de 16 pasos donde marcas el ritmo de ejemplo.
 class RhythmPad : public juce::Component

@@ -2,6 +2,9 @@
 
 Plugin VST3 para FL Studio (y otros DAW) que te ayuda a hacer melodías sin saber teoría musical.
 
+## Nuevo en 0.13
+- **Script para FL**: "Copiar para FL" también deja las notas en un script del piano roll. En FL: *Tools > Script > MonoBoy-Lab*, y después **Ctrl + Alt + Y** para repetirlo. No usa el portapapeles ni arrastrar, y cada capa llega con su color. Se guarda en `Documentos\Image-Line\FL Studio\Settings\Piano roll scripts`.
+
 ## Nuevo en 0.12
 - **Copiar para FL** (Windows): copia todo o una sola capa, y pégala en el piano roll de FL con **Ctrl + Shift + V** (*Paste from MIDI clipboard*). Ya no hace falta arrastrar archivos.
 

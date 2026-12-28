@@ -8,6 +8,7 @@
 #include "../Source/SongLayers.h"
 #include "../Source/LayerSplitter.h"
 #include "../Source/MidiClipboard.h"
+#include "../Source/FlScript.h"
 #include <iostream>
 #include <cstdio>
 #include <set>
@@ -682,6 +683,50 @@ int main (int argc, char** argv)
         check (MelodyGenerator::midiForClipboard (Pattern(), 100.0).isEmpty(), "copiar para FL: sin notas no copia nada");
         if (MidiClipboard::isSupported())
             check (MidiClipboard::copy (bytes) && notesIn (MidiClipboard::read(), tracks) == 3, "copiar para FL: llega al portapapeles de Windows");
+    }
+
+    // Script del piano roll de FL
+    {
+        const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::String::fromUTF8 ("MonoBoy script Jos\xc3\xa9"));
+        dir.deleteRecursively();
+        Pattern p; p.lengthSteps = 16;
+        p.notes = { { 72, 0, 8, 127 } };
+        p.bass = { { 36, 4, 2, 90 }, { 38, 8, 1.5, 90 } };
+        check (FlScript::install ({ dir }) && ! FlScript::send (Pattern(), 0, { dir }), "script para FL: queda instalado, y sin notas no manda nada");
+        check (FlScript::send (p, 3, { dir }), "script para FL: guarda las notas");
+        dir.getChildFile ("probar.py").replaceWithText (R"PY(import sys, types, runpy
+puestas = []
+class Note: pass
+class Dialog:
+    def __init__(s, t, d): s.v = {}
+    def addInputCombo(s, n, l, i): s.v[n] = i
+    def addInputCheckbox(s, n, v): s.v[n] = v
+    def getInputValue(s, n): return s.v[n]
+m = types.ModuleType("flpianoroll")
+m.Note = Note; m.ScriptDialog = Dialog
+m.score = types.SimpleNamespace(PPQ=96, addNote=puestas.append, clearNotes=lambda a: puestas.clear())
+sys.modules["flpianoroll"] = m
+def corre(cambios):
+    puestas.clear()
+    g = runpy.run_path(sys.argv[1])
+    f = g["createDialog"](); f.v.update(cambios); g["apply"](f)
+    return [(n.number, n.time, n.length, n.color) for n in puestas]
+assert corre({}) == [(36, 96, 48, 6), (38, 192, 36, 6)], puestas
+assert len(corre({"Que pegar": 0})) == 3
+import os
+os.remove(sys.argv[2])                  # sin el archivo de notas usa las guardadas
+assert len(corre({"Que pegar": 0})) == 3
+print("BIEN")
+)PY");
+        juce::ChildProcess py;
+        if (py.start (juce::StringArray { "python3", dir.getChildFile ("probar.py").getFullPathName(), dir.getChildFile ("MonoBoy-Lab.pyscript").getFullPathName(),
+                                          dir.getChildFile ("MonoBoy-Lab-notas.txt").getFullPathName() }))
+        {
+            const auto out = py.readAllProcessOutput();
+            if (! out.contains ("BIEN")) std::cout << out << "\n";
+            check (out.contains ("BIEN"), "script para FL: pega la capa elegida con su tiempo y color");
+        }
+        dir.deleteRecursively();
     }
 
     // Play, detener y escuchar notas detectadas

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(EscalaLab VERSION 0.12.0)
+project(EscalaLab VERSION 0.13.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -47,6 +47,7 @@ target_sources(EscalaLab PRIVATE
     Source/LayerSplitter.cpp
     Source/MidiClipboard.cpp
     Source/FileDrag.cpp
+    Source/FlScript.cpp
     Source/SongPanel.cpp
     Source/AiSeparator.cpp
     Source/MidiTranscriber.cpp
@@ -70,7 +71,7 @@ target_link_libraries(EscalaLab
 option(ESCALALAB_TESTS "Compilar pruebas" OFF)
 if(ESCALALAB_TESTS)
     set(TEST_SOURCES
-        Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/PianoRoll.cpp Source/MelodyGenerator.cpp Source/SongAnalyzer.cpp Source/KeyDetector.cpp Source/SongLayers.cpp Source/LayerSplitter.cpp Source/MidiClipboard.cpp Source/FileDrag.cpp Source/SongPanel.cpp
+        Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/PianoRoll.cpp Source/MelodyGenerator.cpp Source/SongAnalyzer.cpp Source/KeyDetector.cpp Source/SongLayers.cpp Source/LayerSplitter.cpp Source/MidiClipboard.cpp Source/FileDrag.cpp Source/FlScript.cpp Source/SongPanel.cpp
         Source/AiSeparator.cpp Source/MidiTranscriber.cpp Source/MelodyDetector.cpp Source/VoicePanel.cpp)
     set(TEST_TARGETS EscalaLabTests)
     juce_add_console_app(EscalaLabTests PRODUCT_NAME "EscalaLabTests")
