@@ -33,7 +33,9 @@ struct Source : juce::Component
         if (useJuce) juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this, [] { std::cout << "  JUCE termino\n"; });
         else FileDrag::start (file, this, [this] (bool ok) { finished = true; std::cout << "  termino, aceptado=" << ok << "\n"; });
     }
+    void mouseDown (const juce::MouseEvent&) override { ++clicks; }
     bool useJuce, started = false, finished = false;
+    int clicks = 0;
     juce::File file;
 };
 
@@ -87,7 +89,6 @@ int main (int argc, char** argv)
 {
     std::cout << std::unitbuf;
     juce::ScopedJuceInitialiser_GUI gui;
-    FileDrag::variant = juce::SystemStats::getEnvironmentVariable ("VARIANTE", "0").getIntValue();
     const juce::String mode = argc > 1 ? argv[1] : "", kind = argc > 2 ? argv[2] : "";
     auto* mm = juce::MessageManager::getInstance();
 
@@ -155,14 +156,15 @@ int main (int argc, char** argv)
             mouse (MOUSEEVENTF_LEFTUP, tx, ty);
             Sleep (1000);
             const int before = beats;
+            mouse (0, 120, 80); mouse (MOUSEEVENTF_LEFTDOWN, 120, 80); mouse (MOUSEEVENTF_LEFTUP, 120, 80);
             Sleep (2000);
             during = beats - before;
             juce::MessageManager::callAsync ([mm] { mm->stopDispatchLoop(); });
         });
         mm->runDispatchLoop();
         driver.join();
-        const bool ok = src->started && during > 15 && ! src->finished /* el otro sigue ocupado */ && ! FileDrag::isActive();
-        std::cout << (ok ? "OK   " : "FALLA ") << "la ventana sigue viva mientras el otro programa no responde: " << during << " latidos en 2 s\n";
+        const bool ok = src->started && during > 15 && src->clicks == 2 && ! src->finished /* el otro sigue ocupado */ && ! FileDrag::isActive();
+        std::cout << (ok ? "OK   " : "FALLA ") << "la ventana sigue viva mientras el otro programa no responde: " << during << " latidos en 2 s, " << src->clicks << " clics\n";
         std::cout.flush();
         ExitProcess (ok ? 0 : 1);
     }

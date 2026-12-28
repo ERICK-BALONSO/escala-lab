@@ -7,8 +7,6 @@
 
 namespace { bool active = false; }   // solo hilo de la interfaz
 
-int FileDrag::variant = 0;
-unsigned long FileDrag::uiThread = 0;
 bool FileDrag::isActive() { return active; }
 
 #if JUCE_WINDOWS
@@ -16,37 +14,33 @@ bool FileDrag::isActive() { return active; }
   #define NOMINMAX
  #endif
  #include <windows.h>
+ #include <ole2.h>
  #include <shlobj.h>
- #include <shellapi.h>
-
-namespace
-{
-    // El mismo objeto que usa el Explorador, con todos los formatos que un programa puede pedir.
-    IDataObject* shellObjectFor (const juce::File& file)
-    {
-        IDataObject* data = nullptr;
-        PIDLIST_ABSOLUTE full = nullptr;
-        if (FAILED (SHParseDisplayName (file.getFullPathName().toWideCharPointer(), nullptr, &full, 0, nullptr))) return nullptr;
-        IShellFolder* folder = nullptr;
-        PCUITEMID_CHILD child = nullptr;
-        if (SUCCEEDED (SHBindToParent (full, IID_PPV_ARGS (&folder), &child)))
-        {
-            folder->GetUIObjectOf (nullptr, 1, &child, IID_IDataObject, nullptr, reinterpret_cast<void**> (&data));
-            folder->Release();
-        }
-        CoTaskMemFree (full);
-        return data;
-    }
-}
 
 namespace
 {
     bool buttonDown() { return (GetAsyncKeyState (GetSystemMetrics (SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000) != 0; }
 
-    // Sigue mientras el botón esté apretado de verdad. El que trae Windows (SHDoDragDrop con nullptr) mira el teclado
-    // de su hilo, y en un hilo nuevo cancela el arrastre desde el principio.
+    // El hilo del arrastre comparte el mouse con el de la ventana; si no, Windows no le avisa cuando se mueve ni
+    // cuando se suelta. Se separan al soltar, para que la ventana siga recibiendo clics aunque FL tarde en responder.
+    struct SharedMouse
+    {
+        explicit SharedMouse (DWORD ui) : uiThread (ui)
+        {
+            MSG m;
+            PeekMessageW (&m, nullptr, 0, 0, PM_NOREMOVE);   // crea la cola de mensajes de este hilo
+            on = AttachThreadInput (GetCurrentThreadId(), uiThread, TRUE) != 0;
+        }
+        ~SharedMouse() { release(); }
+        void release() { if (on) { on = false; AttachThreadInput (GetCurrentThreadId(), uiThread, FALSE); } }
+        DWORD uiThread;
+        bool on = false;
+    };
+
+    // Sigue mientras el botón esté apretado de verdad.
     struct DropSource : IDropSource
     {
+        explicit DropSource (SharedMouse& m) : shared (m) {}
         HRESULT STDMETHODCALLTYPE QueryInterface (REFIID id, void** out) override
         {
             if (id == IID_IUnknown || id == IID_IDropSource) { *out = this; AddRef(); return S_OK; }
@@ -55,14 +49,20 @@ namespace
         }
         ULONG STDMETHODCALLTYPE AddRef() override { return ++refs; }
         ULONG STDMETHODCALLTYPE Release() override { const auto n = --refs; if (n == 0) delete this; return n; }
-        HRESULT STDMETHODCALLTYPE QueryContinueDrag (BOOL escape, DWORD) override { return escape ? DRAGDROP_S_CANCEL : buttonDown() ? S_OK : DRAGDROP_S_DROP; }
+        HRESULT STDMETHODCALLTYPE QueryContinueDrag (BOOL escape, DWORD) override
+        {
+            if (! escape && buttonDown()) return S_OK;
+            shared.release();
+            return escape ? DRAGDROP_S_CANCEL : DRAGDROP_S_DROP;
+        }
         HRESULT STDMETHODCALLTYPE GiveFeedback (DWORD) override { return DRAGDROP_S_USEDEFAULTCURSORS; }
 
         virtual ~DropSource() = default;
+        SharedMouse& shared;
         std::atomic<ULONG> refs { 1 };
     };
 
-    // Solo la ruta del archivo (CF_HDROP), como hace JUCE.
+    // Lo que se lleva FL: la ruta del archivo (CF_HDROP).
     struct PathData : IDataObject
     {
         explicit PathData (const juce::String& p) : path (p) {}
@@ -111,19 +111,17 @@ namespace
     // El arrastre completo, en su propio hilo. Windows no regresa hasta que el otro programa termina de recibir
     // el archivo, y FL puede tener abierta su ventana de "Import MIDI": aquí esa espera no congela el plugin.
     // Un hilo nuevo cada vez: si uno se queda esperando, el siguiente arrastre sale igual.
-    void dragOnThisThread (const juce::File& file, std::atomic<int>& result)
+    void dragOnThisThread (const juce::String& path, DWORD uiThread, std::atomic<int>& result)
     {
         const bool ole = SUCCEEDED (OleInitialize (nullptr));
         bool dropped = false;
-        if (IDataObject* data = (FileDrag::variant & 2) != 0 ? shellObjectFor (file) : new PathData (file.getFullPathName()))
         {
-            const DWORD ui = FileDrag::uiThread;
-            if ((FileDrag::variant & 4) != 0) { MSG m; PeekMessageW (&m, nullptr, 0, 0, PM_NOREMOVE); AttachThreadInput (GetCurrentThreadId(), ui, TRUE); }
+            SharedMouse shared (uiThread);
+            auto* data = new PathData (path);
+            auto* source = new DropSource (shared);
             DWORD effect = DROPEFFECT_NONE;
-            auto* source = new DropSource();
             dropped = DoDragDrop (data, source, DROPEFFECT_COPY | DROPEFFECT_LINK, &effect) == DRAGDROP_S_DROP && effect != DROPEFFECT_NONE;
             source->Release();
-            if ((FileDrag::variant & 4) != 0) AttachThreadInput (GetCurrentThreadId(), ui, FALSE);
             data->Release();
         }
         if (ole) OleUninitialize();
@@ -183,10 +181,8 @@ void FileDrag::start (const juce::File& file, juce::Component* source, std::func
     juce::MessageManager::callAsync ([file, done, safe = juce::Component::SafePointer<juce::Component> (source)]
     {
         if (safe == nullptr || ! buttonDown()) { active = false; if (done) done (true); return; }   // ya lo soltaste: no es un rechazo
-        if ((FileDrag::variant & 1) != 0) ReleaseCapture();
-        uiThread = GetCurrentThreadId();
         auto* w = new Watcher (safe, done);   // se borra solo
-        std::thread ([file, result = w->result] { dragOnThisThread (file, *result); }).detach();
+        std::thread ([path = file.getFullPathName(), ui = GetCurrentThreadId(), result = w->result] { dragOnThisThread (path, ui, *result); }).detach();
     });
 }
 
