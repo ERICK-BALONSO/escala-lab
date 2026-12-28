@@ -31,9 +31,9 @@ struct Source : juce::Component
         started = true;
         std::cout << "  empieza el arrastre\n";
         if (useJuce) juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this, [] { std::cout << "  JUCE termino\n"; });
-        else FileDrag::start (file, this, [] (bool ok) { std::cout << "  termino, aceptado=" << ok << "\n"; });
+        else FileDrag::start (file, this, [this] (bool ok) { finished = true; std::cout << "  termino, aceptado=" << ok << "\n"; });
     }
-    bool useJuce, started = false;
+    bool useJuce, started = false, finished = false;
     juce::File file;
 };
 
@@ -160,7 +160,7 @@ int main (int argc, char** argv)
         });
         mm->runDispatchLoop();
         driver.join();
-        const bool ok = src->started && during > 15 && ! FileDrag::isActive();
+        const bool ok = src->started && during > 15 && ! src->finished /* el otro sigue ocupado */ && ! FileDrag::isActive();
         std::cout << (ok ? "OK   " : "FALLA ") << "la ventana sigue viva mientras el otro programa no responde: " << during << " latidos en 2 s\n";
         std::cout.flush();
         ExitProcess (ok ? 0 : 1);

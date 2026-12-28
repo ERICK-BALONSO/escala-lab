@@ -39,6 +39,25 @@ namespace
 {
     bool buttonDown() { return (GetAsyncKeyState (GetSystemMetrics (SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000) != 0; }
 
+    // Sigue mientras el botón esté apretado de verdad. El que trae Windows (SHDoDragDrop con nullptr) mira el teclado
+    // de su hilo, y en un hilo nuevo cancela el arrastre desde el principio.
+    struct DropSource : IDropSource
+    {
+        HRESULT STDMETHODCALLTYPE QueryInterface (REFIID id, void** out) override
+        {
+            if (id == IID_IUnknown || id == IID_IDropSource) { *out = this; AddRef(); return S_OK; }
+            *out = nullptr;
+            return E_NOINTERFACE;
+        }
+        ULONG STDMETHODCALLTYPE AddRef() override { return ++refs; }
+        ULONG STDMETHODCALLTYPE Release() override { const auto n = --refs; if (n == 0) delete this; return n; }
+        HRESULT STDMETHODCALLTYPE QueryContinueDrag (BOOL escape, DWORD) override { return escape ? DRAGDROP_S_CANCEL : buttonDown() ? S_OK : DRAGDROP_S_DROP; }
+        HRESULT STDMETHODCALLTYPE GiveFeedback (DWORD) override { return DRAGDROP_S_USEDEFAULTCURSORS; }
+
+        virtual ~DropSource() = default;
+        std::atomic<ULONG> refs { 1 };
+    };
+
     // El arrastre completo, en su propio hilo. Windows no regresa hasta que el otro programa termina de recibir
     // el archivo, y FL puede tener abierta su ventana de "Import MIDI": aquí esa espera no congela el plugin.
     // Un hilo nuevo cada vez: si uno se queda esperando, el siguiente arrastre sale igual.
@@ -49,7 +68,9 @@ namespace
         if (auto* data = shellObjectFor (file))
         {
             DWORD effect = DROPEFFECT_NONE;
-            dropped = SHDoDragDrop (nullptr, data, nullptr, DROPEFFECT_COPY | DROPEFFECT_LINK, &effect) == DRAGDROP_S_DROP && effect != DROPEFFECT_NONE;
+            auto* source = new DropSource();
+            dropped = DoDragDrop (data, source, DROPEFFECT_COPY | DROPEFFECT_LINK, &effect) == DRAGDROP_S_DROP && effect != DROPEFFECT_NONE;
+            source->Release();
             data->Release();
         }
         if (ole) OleUninitialize();
