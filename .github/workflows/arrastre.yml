@@ -23,6 +23,17 @@ jobs:
         run: |
           $exe = (Get-ChildItem buildtest -Recurse -Filter DragTest.exe | Select-Object -First 1).FullName
           $bad = 0
+          foreach ($v in 0..7) {
+            $env:VARIANTE = "$v"; Write-Host "== variante $v"
+            $log = Join-Path $env:RUNNER_TEMP "variante-$v.txt"
+            $t = Start-Process $exe -ArgumentList 'destino',$log -PassThru
+            Start-Sleep 1
+            & $exe origen nuevo $log
+            Stop-Process -Id $t.Id -Force -ErrorAction SilentlyContinue
+            $p = Start-Process $exe -ArgumentList 'fl' -PassThru -NoNewWindow
+            if (-not $p.WaitForExit(35000)) { Write-Host "FALLA fl se colgo (variante $v)"; $p.Kill() }
+          }
+          $env:VARIANTE = "0"
           foreach ($k in 'juce','nuevo','app','incrustado') {
             $log = Join-Path $env:RUNNER_TEMP "soltado-$k.txt"
             $t = Start-Process $exe -ArgumentList 'destino',$log -PassThru

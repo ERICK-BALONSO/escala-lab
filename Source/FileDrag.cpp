@@ -1,10 +1,14 @@
 #include "FileDrag.h"
 #include <atomic>
+#include <cstring>
+#include <cwchar>
 #include <memory>
 #include <thread>
 
 namespace { bool active = false; }   // solo hilo de la interfaz
 
+int FileDrag::variant = 0;
+unsigned long FileDrag::uiThread = 0;
 bool FileDrag::isActive() { return active; }
 
 #if JUCE_WINDOWS
@@ -58,6 +62,52 @@ namespace
         std::atomic<ULONG> refs { 1 };
     };
 
+    // Solo la ruta del archivo (CF_HDROP), como hace JUCE.
+    struct PathData : IDataObject
+    {
+        explicit PathData (const juce::String& p) : path (p) {}
+        FORMATETC format { CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL };
+        bool matches (const FORMATETC* f) const { return f != nullptr && f->cfFormat == CF_HDROP && (f->tymed & TYMED_HGLOBAL) != 0 && f->dwAspect == DVASPECT_CONTENT; }
+
+        HRESULT STDMETHODCALLTYPE QueryInterface (REFIID id, void** out) override
+        {
+            if (id == IID_IUnknown || id == IID_IDataObject) { *out = this; AddRef(); return S_OK; }
+            *out = nullptr;
+            return E_NOINTERFACE;
+        }
+        ULONG STDMETHODCALLTYPE AddRef() override { return ++refs; }
+        ULONG STDMETHODCALLTYPE Release() override { const auto n = --refs; if (n == 0) delete this; return n; }
+        HRESULT STDMETHODCALLTYPE GetData (FORMATETC* f, STGMEDIUM* m) override
+        {
+            if (! matches (f) || m == nullptr) return DV_E_FORMATETC;
+            const auto* text = path.toWideCharPointer();
+            const size_t bytes = (std::wcslen (text) + 2) * sizeof (wchar_t);   // la lista termina con dos ceros
+            auto mem = GlobalAlloc (GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof (DROPFILES) + bytes);
+            if (mem == nullptr) return E_OUTOFMEMORY;
+            auto* d = static_cast<DROPFILES*> (GlobalLock (mem));
+            d->pFiles = sizeof (DROPFILES);
+            d->fWide = TRUE;
+            std::memcpy (d + 1, text, bytes - sizeof (wchar_t));
+            GlobalUnlock (mem);
+            m->tymed = TYMED_HGLOBAL;
+            m->hGlobal = mem;
+            m->pUnkForRelease = nullptr;
+            return S_OK;
+        }
+        HRESULT STDMETHODCALLTYPE QueryGetData (FORMATETC* f) override { return matches (f) ? S_OK : DV_E_FORMATETC; }
+        HRESULT STDMETHODCALLTYPE EnumFormatEtc (DWORD dir, IEnumFORMATETC** e) override { return dir == DATADIR_GET ? SHCreateStdEnumFmtEtc (1, &format, e) : E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE GetCanonicalFormatEtc (FORMATETC*, FORMATETC* o) override { o->ptd = nullptr; return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE GetDataHere (FORMATETC*, STGMEDIUM*) override { return DATA_E_FORMATETC; }
+        HRESULT STDMETHODCALLTYPE SetData (FORMATETC*, STGMEDIUM*, BOOL) override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE DAdvise (FORMATETC*, DWORD, IAdviseSink*, DWORD*) override { return OLE_E_ADVISENOTSUPPORTED; }
+        HRESULT STDMETHODCALLTYPE DUnadvise (DWORD) override { return OLE_E_ADVISENOTSUPPORTED; }
+        HRESULT STDMETHODCALLTYPE EnumDAdvise (IEnumSTATDATA**) override { return OLE_E_ADVISENOTSUPPORTED; }
+
+        virtual ~PathData() = default;
+        juce::String path;
+        std::atomic<ULONG> refs { 1 };
+    };
+
     // El arrastre completo, en su propio hilo. Windows no regresa hasta que el otro programa termina de recibir
     // el archivo, y FL puede tener abierta su ventana de "Import MIDI": aquí esa espera no congela el plugin.
     // Un hilo nuevo cada vez: si uno se queda esperando, el siguiente arrastre sale igual.
@@ -65,12 +115,15 @@ namespace
     {
         const bool ole = SUCCEEDED (OleInitialize (nullptr));
         bool dropped = false;
-        if (auto* data = shellObjectFor (file))
+        if (IDataObject* data = (FileDrag::variant & 2) != 0 ? shellObjectFor (file) : new PathData (file.getFullPathName()))
         {
+            const DWORD ui = FileDrag::uiThread;
+            if ((FileDrag::variant & 4) != 0) { MSG m; PeekMessageW (&m, nullptr, 0, 0, PM_NOREMOVE); AttachThreadInput (GetCurrentThreadId(), ui, TRUE); }
             DWORD effect = DROPEFFECT_NONE;
             auto* source = new DropSource();
             dropped = DoDragDrop (data, source, DROPEFFECT_COPY | DROPEFFECT_LINK, &effect) == DRAGDROP_S_DROP && effect != DROPEFFECT_NONE;
             source->Release();
+            if ((FileDrag::variant & 4) != 0) AttachThreadInput (GetCurrentThreadId(), ui, FALSE);
             data->Release();
         }
         if (ole) OleUninitialize();
@@ -130,7 +183,8 @@ void FileDrag::start (const juce::File& file, juce::Component* source, std::func
     juce::MessageManager::callAsync ([file, done, safe = juce::Component::SafePointer<juce::Component> (source)]
     {
         if (safe == nullptr || ! buttonDown()) { active = false; if (done) done (true); return; }   // ya lo soltaste: no es un rechazo
-        ReleaseCapture();
+        if ((FileDrag::variant & 1) != 0) ReleaseCapture();
+        uiThread = GetCurrentThreadId();
         auto* w = new Watcher (safe, done);   // se borra solo
         std::thread ([file, result = w->result] { dragOnThisThread (file, *result); }).detach();
     });

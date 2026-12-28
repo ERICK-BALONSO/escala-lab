@@ -17,5 +17,6 @@ public:
 
     // Llamar desde mouseDrag. done (true) = alguien aceptó el archivo.
     static void start (const juce::File& file, juce::Component* source, std::function<void (bool)> done);
+    static int variant; static unsigned long uiThread;   // TEMPORAL: comparar formas de arrastrar en Windows
     static bool isActive();   // ¿estamos arrastrando algo nuestro? (para no soltarlo sobre nosotros mismos)
 };

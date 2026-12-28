@@ -87,6 +87,7 @@ int main (int argc, char** argv)
 {
     std::cout << std::unitbuf;
     juce::ScopedJuceInitialiser_GUI gui;
+    FileDrag::variant = juce::SystemStats::getEnvironmentVariable ("VARIANTE", "0").getIntValue();
     const juce::String mode = argc > 1 ? argv[1] : "", kind = argc > 2 ? argv[2] : "";
     auto* mm = juce::MessageManager::getInstance();
 
