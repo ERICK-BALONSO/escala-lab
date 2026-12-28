@@ -1,6 +1,6 @@
 ; Instalador de MonoBoy-Lab (Inno Setup 6)
 #ifndef MyAppVersion
-  #define MyAppVersion "0.9.1"
+  #define MyAppVersion "0.14.0"
 #endif
 
 [Setup]
@@ -29,7 +29,7 @@ RestartApplications=no
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "Crear acceso directo en el escritorio (version sin FL Studio)"; GroupDescription: "Accesos directos:"; Flags: unchecked
+Name: "desktopicon"; Description: "Crear acceso directo en el escritorio (version sin FL Studio)"; GroupDescription: "Accesos directos:"
 
 [Files]
 ; Plugin VST3 para FL Studio
@@ -44,6 +44,9 @@ Type: filesandordirs; Name: "{commoncf64}\VST3\Escala Lab.vst3"
 [Icons]
 Name: "{group}\MonoBoy-Lab"; Filename: "{app}\MonoBoy-Lab.exe"
 Name: "{autodesktop}\MonoBoy-Lab"; Filename: "{app}\MonoBoy-Lab.exe"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\MonoBoy-Lab.exe"; Description: "Abrir MonoBoy-Lab ahora"; Flags: postinstall nowait skipifsilent
 
 [Messages]
 spanish.FinishedLabel=Listo. Abre FL Studio, ve a Options > Manage plugins > Find installed plugins, y agrega MonoBoy-Lab en el Channel Rack.

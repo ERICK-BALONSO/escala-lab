@@ -1,5 +1,6 @@
 #include "MelodyDetector.h"
 #include <algorithm>
+#include <tuple>
 #include <cmath>
 
 namespace
@@ -147,6 +148,21 @@ std::vector<PitchFrame> MelodyDetector::track (const float* mono, int numSamples
     return out;
 }
 
+std::pair<int, bool> MelodyDetector::keyOf (const float (&hist)[12])
+{
+    std::pair<int, bool> key { 0, false };
+    float best = -2.0f;
+    for (int root = 0; root < 12; ++root)
+        for (int m = 0; m < 2; ++m)
+        {
+            float prof[12];
+            for (int k = 0; k < 12; ++k) prof[(k + root) % 12] = m ? minorProfile[k] : majorProfile[k];
+            const float v = corr (hist, prof);
+            if (v > best) { best = v; key = { root, m == 1 }; }
+        }
+    return key;
+}
+
 DetectedMelody MelodyDetector::toNotes (const std::vector<PitchFrame>& curveIn, const DetectOptions& opt)
 {
     DetectedMelody res;
@@ -218,15 +234,7 @@ DetectedMelody MelodyDetector::toNotes (const std::vector<PitchFrame>& curveIn, 
     // 5) tonalidad (por cuánto dura cada nota)
     float hist[12] = {};
     for (auto& r : raws) hist[((int) std::lround (r.pitch) % 12 + 12) % 12] += (float) (r.b - r.a);
-    float best = -2.0f;
-    for (int root = 0; root < 12; ++root)
-        for (int m = 0; m < 2; ++m)
-        {
-            float prof[12];
-            for (int k = 0; k < 12; ++k) prof[(k + root) % 12] = m ? minorProfile[k] : majorProfile[k];
-            const float v = corr (hist, prof);
-            if (v > best) { best = v; res.keyRoot = root; res.keyMinor = m == 1; }
-        }
+    std::tie (res.keyRoot, res.keyMinor) = keyOf (hist);
 
     // 6) a pasos de 1/16
     const double stepSec = 60.0 / juce::jlimit (30.0, 300.0, opt.bpm) / 4.0;

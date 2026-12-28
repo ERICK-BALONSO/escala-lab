@@ -2,6 +2,30 @@
 
 Plugin VST3 para FL Studio (y otros DAW) que te ayuda a hacer melodías sin saber teoría musical.
 
+## Nuevo en 0.14
+- **Arrastrar a FL**: mientras arrastras un MIDI, la ventana de MonoBoy-Lab se hace chiquita para dejar a la vista el Channel Rack y el Piano roll. Al soltar regresa a su tamaño. El MIDI va en una sola pista.
+- Los avisos ya no son ventanas aparte que podían quedarse detrás de FL y bloquear el plugin.
+
+## Nuevo en 0.13
+- **Script para FL**: "Copiar para FL" también deja las notas en un script del piano roll. En FL: *Tools > Script > MonoBoy-Lab*, y después **Ctrl + Alt + Y** para repetirlo. No usa el portapapeles ni arrastrar, y cada capa llega con su color. Se guarda en `Documentos\Image-Line\FL Studio\Settings\Piano roll scripts`.
+
+## Nuevo en 0.12
+- **Copiar para FL** (Windows): copia todo o una sola capa, y pégala en el piano roll de FL con **Ctrl + Shift + V** (*Paste from MIDI clipboard*). Ya no hace falta arrastrar archivos.
+
+## Nuevo en 0.11
+- **Capas de verdad**: "Todo en capas" y "Sacar MIDI" de cada pista ahora usan el lector de MIDI con IA (oye varias notas a la vez) y separan melodía, acordes, bajo y arpegio, cada uno con su color. Antes usaban un detector de una sola nota, aunque el paquete de IA estuviera instalado.
+- **El compás empieza donde debe**: se corrige el "uno" y el tempo según las notas.
+- **Mejor detección de escala**, y un botón con la segunda opción más probable.
+- **Play y ■**: ■ detiene y regresa al inicio; lo que pegas se escucha desde el principio. En Voz a MIDI puedes escuchar las notas (Espacio) antes de pegarlas.
+- **Suelta un archivo .mid** encima del plugin para abrirlo separado en capas.
+- El lector de canciones dice si el lector de MIDI con IA está funcionando.
+- El instalador crea un acceso directo en el escritorio y puede abrir la app al terminar.
+
+## Nuevo en 0.10
+
+- Lector de canciones: **Sacar MIDI de toda la canción** detecta las notas de todos los instrumentos y la batería, y las deja en un `.mid` con una pista por instrumento para arrastrarlo a FL. Necesita el paquete opcional de IA y tarda varios minutos.
+- Usa [Dettato](https://github.com/kobimusic/dettato) de KobiMusic (Apache-2.0) con [dettato.cpp](https://github.com/DamRsn/dettato.cpp). Corre en un programa aparte (`helper/`), con prioridad baja para que FL siga sonando bien.
+
 ## Nuevo en 0.9
 
 - Estilos nuevos: Dembow, Hip Hop / Rap, Funk brasileño y Caribeño (soca, calypso).

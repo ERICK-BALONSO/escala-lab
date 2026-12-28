@@ -198,7 +198,7 @@ namespace
     };
 }
 
-juce::File AiSeparator::findFolder()
+juce::Array<juce::File> AiSeparator::candidateFolders()
 {
     juce::Array<juce::File> c;
     const auto env = juce::SystemStats::getEnvironmentVariable ("MONOBOY_IA_DIR", {});
@@ -207,7 +207,12 @@ juce::File AiSeparator::findFolder()
     c.add (juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("MonoBoy-Lab").getChildFile ("IA"));
     c.add (juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory().getChildFile ("IA"));
     c.add (juce::File::getSpecialLocation (juce::File::currentApplicationFile).getParentDirectory().getChildFile ("IA"));
-    for (auto& d : c)
+    return c;
+}
+
+juce::File AiSeparator::findFolder()
+{
+    for (const auto& d : candidateFolders())
         if (folderLooksOk (d)) return d;
     return {};
 }

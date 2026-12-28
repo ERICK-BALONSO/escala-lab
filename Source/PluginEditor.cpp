@@ -99,9 +99,13 @@ void LayerButton::mouseDrag (const juce::MouseEvent& e)
     const auto file = proc.exportMidiToTempFile (layer + 1);
     if (! file.existsAsFile()) return;
     dragging = true;
-    juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this,
-                                                                [safe = juce::Component::SafePointer<LayerButton> (this)]
-                                                                { if (safe) { safe->dragging = false; safe->repaint(); } });
+    FileDrag::start (file, this, [safe = juce::Component::SafePointer<LayerButton> (this)] (bool dropped)
+    {
+        if (! safe) return;
+        safe->dragging = false;
+        safe->repaint();
+        if (! dropped && safe->onRejected) safe->onRejected (safe->layer + 1);
+    });
 }
 
 void LayerButton::mouseUp (const juce::MouseEvent& e)
@@ -132,12 +136,24 @@ void DragZone::paint (juce::Graphics& g)
 void DragZone::mouseDrag (const juce::MouseEvent& e)
 {
     if (dragging || e.getDistanceFromDragStart() < 6) return;
-    const auto file = proc.exportMidiToTempFile (what);
+    const auto file = proc.exportMidiToTempFile (what, true);   // en una sola pista, para que FL no pregunte cuál
     if (! file.existsAsFile()) return;
     dragging = true;
-    juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this,
-                                                                [safe = juce::Component::SafePointer<DragZone> (this)]
-                                                                { if (safe) { safe->dragging = false; safe->repaint(); } });
+    moved = true;
+    FileDrag::start (file, this, [safe = juce::Component::SafePointer<DragZone> (this)] (bool dropped)
+    {
+        if (! safe) return;
+        safe->dragging = false;
+        safe->repaint();
+        if (! dropped && safe->onRejected) safe->onRejected();
+    });
+}
+
+void DragZone::mouseUp (const juce::MouseEvent& e)
+{
+    dragging = false;
+    repaint();
+    if (! moved && getLocalBounds().contains (e.getPosition()) && onClick) onClick();   // solo le dieron clic
 }
 
 // ================= Pantalla de inicio =================
@@ -272,9 +288,12 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     playWithHostToggle.setColour (juce::ToggleButton::textColourId, Theme::text);
     playWithHostToggle.setTooltip ("Encendido: la melodia suena (y manda MIDI) cuando le das Play en FL. Apagado: solo suena con la barra espaciadora.");
     addAndMakeVisible (playWithHostToggle);
+    stopButton.setButtonText (juce::String::fromUTF8 ("\xe2\x96\xa0"));
+    stopButton.setTooltip ("Detener y regresar al inicio");
+    stopButton.onClick = [this] { proc.stopPreview(); };
     clearButton.onClick = [this] { proc.clearPattern(); };
     saveButton.onClick = [this] { saveMidi(); };
-    for (auto* b : { &playButton, &clearButton, &saveButton }) addAndMakeVisible (b);
+    for (auto* b : { &playButton, &stopButton, &clearButton, &saveButton }) addAndMakeVisible (b);
 
     styleLabel (barsLabel, "Compases");
     styleLabel (octaveLabel, "Octava");
@@ -306,9 +325,11 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     rollViewport.setScrollBarsShown (true, false);
     addAndMakeVisible (rollViewport);
 
-    styleLabel (tipLabel, "Espacio = play/pausa  |  teclas 1-8 = variaciones  |  Clic = poner nota  |  arrastrar = mover  |  borde derecho = alargar  |  clic derecho o doble clic = borrar  |  clic en el teclado = escuchar nota", 12.0f);
+    styleLabel (tipLabel, "Espacio = play/pausa  |  teclas 1-8 = variaciones  |  Clic = poner nota  |  arrastrar = mover  |  borde derecho = alargar  |  clic derecho o doble clic = borrar  |  suelta un .mid aqui para abrirlo", 12.0f);
     addAndMakeVisible (tipLabel);
 
+    addChildComponent (notePanel);
+    addChildComponent (miniView);
     setResizable (true, true);
     setResizeLimits (1140, 700, 2400, 1500);
     setSize (1200, 820);
@@ -358,6 +379,12 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
 
     // ---- Arrastrar y MIDI directo ----
     addAndMakeVisible (dragZone);
+    if (MidiClipboard::isSupported())
+    {
+        dragZone.onClick = [this] { showCopyMenu(); };
+        dragZone.onRejected = [this] { copyForFL (0, true); };
+        for (auto& b : layerButtons) b.onRejected = [this] (int what) { copyForFL (what, true); };
+    }
     // ---- Capas ----
     layersLabel.setText ("Capas:", juce::dontSendNotification);
     layersLabel.setColour (juce::Label::textColourId, Theme::text);
@@ -379,6 +406,12 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     midiHelpButton.setTooltip ("Como mandar las notas directo a otro instrumento de FL, sin arrastrar");
     midiHelpButton.onClick = [this] { showMidiHelp(); };
     addAndMakeVisible (midiHelpButton);
+    copyButton.setTooltip ("Copia las notas y pegalas en el piano roll de FL con Ctrl + Shift + V, sin arrastrar nada");
+    copyButton.setColour (juce::TextButton::buttonColourId, Theme::neon);
+    copyButton.onClick = [this] { showCopyMenu(); };
+    addChildComponent (copyButton);
+    copyButton.setVisible (MidiClipboard::isSupported());
+    if (MidiClipboard::isSupported()) FlScript::install (FlScript::findFolders());   // que FL ya lo tenga en su lista
 
     // ---- Lector de canciones ----
     songButton.setColour (juce::TextButton::buttonColourId, Theme::accent1);
@@ -500,8 +533,72 @@ void EscalaLabEditor::paint (juce::Graphics& g)
     legend (x, Theme::noteOut, "Fuera de escala");
 }
 
+// ================= Aviso y vista al arrastrar =================
+void NotePanel::show (const juce::String& newTitle, const juce::String& newText, int seconds)
+{
+    title = newTitle;
+    text = newText;
+    setVisible (true);
+    toFront (false);
+    repaint();
+    startTimer (seconds * 1000);
+}
+
+void NotePanel::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat().reduced (2.0f);
+    g.setColour (Theme::bg);
+    g.fillRoundedRectangle (r, 14.0f);
+    Theme::drawNeonPanel (g, r, 14.0f);
+    auto in = getLocalBounds().reduced (22, 16);
+    g.setColour (Theme::neon);
+    g.setFont (juce::FontOptions (17.0f, juce::Font::bold));
+    g.drawText (title, in.removeFromTop (26), juce::Justification::centredLeft);
+    g.setColour (Theme::textDim);
+    g.setFont (juce::FontOptions (12.0f));
+    g.drawText ("Clic aqui para cerrar", in.removeFromBottom (18), juce::Justification::centredRight);
+    g.setColour (Theme::text);
+    g.setFont (juce::FontOptions (14.0f));
+    g.drawFittedText (text, in, juce::Justification::topLeft, 14);
+}
+
+void DragMiniView::paint (juce::Graphics& g)
+{
+    g.fillAll (Theme::bg);
+    Theme::drawNeonPanel (g, getLocalBounds().toFloat().reduced (3.0f), 12.0f);
+    auto in = getLocalBounds().reduced (14, 10);
+    g.setColour (Theme::neon);
+    g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
+    g.drawText ("Suelta el MIDI en FL", in.removeFromTop (22), juce::Justification::centredLeft);
+    g.setColour (Theme::text);
+    g.setFont (juce::FontOptions (12.5f));
+    g.drawFittedText ("En tu instrumento del Channel Rack o en su Piano roll", in, juce::Justification::topLeft, 2);
+}
+
+void EscalaLabEditor::fileDragStarted()
+{
+    if (! sizeBeforeDrag.isEmpty()) return;
+    sizeBeforeDrag = getLocalBounds();
+    miniView.setVisible (true);
+    miniView.toFront (false);
+    setResizeLimits (200, 60, 2400, 1500);
+    setSize (300, 80);
+}
+
+void EscalaLabEditor::fileDragEnded()
+{
+    if (sizeBeforeDrag.isEmpty()) return;
+    const auto before = sizeBeforeDrag;
+    sizeBeforeDrag = {};
+    miniView.setVisible (false);
+    setSize (before.getWidth(), before.getHeight());
+    setResizeLimits (1140, 700, 2400, 1500);
+}
+
 void EscalaLabEditor::resized()
 {
+    if (! sizeBeforeDrag.isEmpty()) { miniView.setBounds (getLocalBounds()); return; }
+    notePanel.setBounds (getLocalBounds().withSizeKeepingCentre (640, 300));
     const int w = getWidth(), h = getHeight();
 
     // ---- Encabezado ----
@@ -532,12 +629,13 @@ void EscalaLabEditor::resized()
     // ---- Generador: fila 1 ----
     int x = 20;
     generateButton.setBounds (x, 140, 160, 42);  x += 166;
-    styleBox.setBounds (x, 147, 170, 28);         x += 178;
+    styleBox.setBounds (x, 147, 150, 28);         x += 158;
     for (auto& b : variationButtons) { b.setBounds (x, 140, 42, 42); x += 44; }
     x += 6;
-    likeButton.setBounds (x, 140, 92, 42);        x += 94;
-    dislikeButton.setBounds (x, 140, 108, 42);    x += 116;
-    playButton.setBounds (x, 140, 124, 42);       x += 128;
+    likeButton.setBounds (x, 140, 84, 42);        x += 86;
+    dislikeButton.setBounds (x, 140, 102, 42);    x += 108;
+    playButton.setBounds (x, 140, 118, 42);       x += 120;
+    stopButton.setBounds (x, 140, 40, 42);        x += 44;
     clearButton.setBounds (x, 140, juce::jmin (84, w - 24 - x), 42);
 
     // ---- Generador: fila 2 ----
@@ -581,7 +679,9 @@ void EscalaLabEditor::resized()
     // ---- Abajo ----
     const int by = h - bottom + 8;
     const int dragW = w - 24 - 150 - 160 - 24 - 136;
-    dragZone.setBounds (10, by, dragW, 38);
+    const int copyW = MidiClipboard::isSupported() ? juce::jmin (270, dragW / 2) : 0;
+    copyButton.setBounds (10, by, copyW, 38);
+    dragZone.setBounds (10 + copyW + (copyW > 0 ? 6 : 0), by, dragW - copyW - (copyW > 0 ? 6 : 0), 38);
     playWithHostToggle.setBounds (16 + dragW + 2, by + 7, 130, 24);
     midiHelpButton.setBounds (16 + dragW + 136, by, 156, 38);
     saveButton.setBounds (w - 146, by, 136, 38);
@@ -630,7 +730,7 @@ void EscalaLabEditor::askPresetName()
 
 void EscalaLabEditor::showMidiHelp()
 {
-    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Mandar las notas directo a otro instrumento",
+    notePanel.show ("Mandar las notas directo a otro instrumento",
         "Enciende 'Sonar con FL' (abajo): asi MonoBoy-Lab manda sus notas por MIDI\n"
         "cuando FL esta en Play (melodia por el canal 1 y acordes por el canal 2).\n\n"
         "1. En FL, abre MonoBoy-Lab, clic en el engrane (arriba a la izquierda)\n"
@@ -640,7 +740,7 @@ void EscalaLabEditor::showMidiHelp()
         "3. Dale Play: el piano toca tu melodia. Para tenerla en su piano roll,\n"
         "    graba con el boton de grabar de FL.\n\n"
         "Tip: baja el volumen de MonoBoy-Lab si solo quieres oir el otro instrumento.",
-        "Entendido", this);
+        60);
 }
 
 void EscalaLabEditor::updateLikeButtons()
@@ -658,6 +758,7 @@ void EscalaLabEditor::showVoicePanel (bool show)
     voicePanel.setVisible (show);
     voiceButton.setButtonText (show ? "Volver" : "Voz a MIDI");
     if (show) voicePanel.toFront (false);
+    proc.stopPreview();
     grabKeyboardFocus();
 }
 
@@ -671,8 +772,9 @@ void EscalaLabEditor::showSongPanel (bool show)
 
 bool EscalaLabEditor::isInterestedInFileDrag (const juce::StringArray& files)
 {
+    if (FileDrag::isActive()) return false;   // es nuestro propio MIDI de camino a FL
     for (auto& f : files)
-        if (juce::File (f).hasFileExtension ("wav;mp3;flac;aif;aiff;ogg"))
+        if (juce::File (f).hasFileExtension ("wav;mp3;flac;aif;aiff;ogg;mid;midi"))
             return true;
     return false;
 }
@@ -680,13 +782,89 @@ bool EscalaLabEditor::isInterestedInFileDrag (const juce::StringArray& files)
 void EscalaLabEditor::filesDropped (const juce::StringArray& files, int, int)
 {
     for (auto& f : files)
-        if (juce::File (f).hasFileExtension ("wav;mp3;flac;aif;aiff;ogg"))
+        if (juce::File (f).hasFileExtension ("mid;midi")) { loadMidiFile (juce::File (f)); return; }
+        else if (juce::File (f).hasFileExtension ("wav;mp3;flac;aif;aiff;ogg"))
         {
             if (voicePanel.isVisible()) { voicePanel.loadFile (juce::File (f), false); return; }
             showSongPanel (true);
             songPanel.startAnalysis (juce::File (f));
             return;
         }
+}
+
+// Un MIDI que sueltas encima: se reparte en capas y queda listo para darle Play.
+void EscalaLabEditor::loadMidiFile (const juce::File& f)
+{
+    double bpm = 0.0;
+    auto r = LayerSplitter::readMidiFile (f, bpm);
+    if (! r.ok)
+    {
+        notePanel.show ("MIDI", r.error, 10);
+        return;
+    }
+    // empieza en el compás de la primera nota
+    if (bpm <= 0.0) bpm = 120.0;   // lo que dice el estándar MIDI cuando no trae tempo
+    double first = 1.0e9, last = 0.0;
+    for (const auto& n : r.notes) first = juce::jmin (first, n.start);
+    const double bar = 240.0 / bpm, shift = std::floor (first / bar + 1.0e-6) * bar;
+    for (auto& n : r.notes) { n.start -= shift; n.end -= shift; last = juce::jmax (last, n.end); }
+
+    SplitOptions so;
+    so.bpm = bpm;
+    so.bars = juce::jlimit (1, 16, (int) std::ceil (last / bar - 0.05));
+    auto p = LayerSplitter::split (r, so);
+    p.description = "Tu MIDI: " + f.getFileNameWithoutExtension() + (last > 16.5 * bar ? "  (primeros 16 compases)" : "");
+    proc.stopPreview();
+    proc.setParamValue ("followHost", 0.0f);
+    proc.setParamValue ("bpm", (float) bpm);
+    // la escala de ese MIDI, para que los colores del piano roll ayuden
+    float hist[12] = {};
+    for (int i = 0; i < Pattern::numLayers; ++i)
+        for (const auto& n : p.layer (i)) hist[n.pitch % 12] += (float) n.length;
+    const auto [root, minor] = MelodyDetector::keyOf (hist);
+    proc.setParamValue ("root", (float) root);
+    proc.setParamValue ("scale1", minor ? 1.0f : 0.0f);
+    proc.setParamValue ("scale2", 0.0f);
+    proc.setPattern (p);
+    for (int i = 0; i < Pattern::numLayers; ++i) proc.setLayerOn (i, true);
+    showSongPanel (false);
+    showVoicePanel (false);
+}
+
+// Con varias capas pregunta cuál: en FL cada una suele ir en su propio instrumento.
+void EscalaLabEditor::showCopyMenu()
+{
+    const auto p = proc.getPlaybackPattern();
+    std::vector<int> used;
+    for (int i = 0; i < Pattern::numLayers; ++i) if (! p.layer (i).empty()) used.push_back (i);
+    if (used.size() < 2) { copyForFL (0); return; }
+
+    juce::PopupMenu m;
+    m.addSectionHeader ("Que quieres copiar?");
+    m.addItem (1, "Todo junto");
+    for (int i : used) m.addItem (i + 2, "Solo " + juce::String (Pattern::layerName (i)).toLowerCase());
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (copyButton),
+                     [safe = juce::Component::SafePointer<EscalaLabEditor> (this)] (int r) { if (safe && r > 0) safe->copyForFL (r - 1); });
+}
+
+void EscalaLabEditor::copyForFL (int what, bool afterFailedDrag)
+{
+    const auto p = proc.getPlaybackPattern();
+    const auto midi = MelodyGenerator::midiForClipboard (p, proc.getEffectiveBpm(), what);
+    const bool copied = MidiClipboard::copy (midi);
+    const bool script = FlScript::send (p, what, FlScript::findFolders());   // el otro camino: menú de scripts del piano roll
+    const bool ok = copied || script;
+    copyButton.setButtonText (ok ? "Copiado! Ctrl+Shift+V en FL" : midi.isEmpty() ? "No hay notas" : "No se pudo, intenta otra vez");
+    juce::Timer::callAfterDelay (6000, [safe = juce::Component::SafePointer<EscalaLabEditor> (this)]
+                                 { if (safe) safe->copyButton.setButtonText ("Copiar para FL"); });
+    if (! ok || (copyHelpShown && ! afterFailedDrag)) return;
+    copyHelpShown = true;
+    juce::String text = afterFailedDrag ? "Sueltalo encima del nombre de tu instrumento en el Channel Rack, o adentro de su Piano roll.\n\n"
+                                          "Tambien ya te copie las notas:\n" : "";
+    text << "1. En FL: clic derecho en tu instrumento > Piano roll.\n"
+            "2. Presiona Ctrl + Shift + V. Si sale una ventana, pica Accept.\n";
+    if (script) text << "\nSi no se pega: en el Piano roll abre Tools (la llave) > Script > MonoBoy-Lab. Despues basta con Ctrl + Alt + Y.\n";
+    notePanel.show (afterFailedDrag ? "Ahi no se pudo soltar" : "Notas copiadas", text, 30);
 }
 
 void EscalaLabEditor::updateScaleInfo()
@@ -759,11 +937,21 @@ void EscalaLabEditor::timerCallback()
     // si el mouse está sobre el plugin o el plugin tiene el foco, revisamos la tecla directamente.
     const bool enterDown = juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::spaceKey);
     const bool typing = isTypingInTextBox();
-    if (enterDown && ! enterWasDown && isShowing() && (isMouseOver (true) || hasKeyboardFocus (true))
+    if (enterDown && ! enterWasDown && isShowing() && (isMouseOnTop() || hasKeyboardFocus (true))
         && ! typing && ! wasTyping)
         togglePlayFromKey();
     enterWasDown = enterDown;
     wasTyping = typing;
+}
+
+// Después de arrastrar algo a FL, JUCE no se entera de dónde quedó el mouse hasta que se mueve: por eso se revisa la posición.
+bool EscalaLabEditor::isMouseOnTop() const
+{
+    if (isMouseOver (true)) return true;
+    const auto pos = juce::Desktop::getInstance().getMainMouseSource().getScreenPosition();
+    if (! getScreenBounds().toFloat().contains (pos)) return false;
+    auto* peer = getPeer();   // y que no haya otra ventana encima
+    return peer != nullptr && peer->contains (peer->globalToLocal (pos).roundToInt(), true);
 }
 
 bool EscalaLabEditor::isTypingInTextBox() const
@@ -777,6 +965,7 @@ void EscalaLabEditor::togglePlayFromKey()
     const auto now = juce::Time::getMillisecondCounter();
     if (now - lastKeyToggle < 250) return; // que no cuente doble (tecla + revisión)
     lastKeyToggle = now;
+    if (voicePanel.isVisible() && voicePanel.isRecordingNow()) return;
     proc.togglePreview();
 }
 

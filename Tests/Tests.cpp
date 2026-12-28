@@ -2,9 +2,13 @@
 #include "../Source/PianoRoll.h"
 #include "../Source/MelodyDetector.h"
 #include "../Source/AiSeparator.h"
+#include "../Source/MidiTranscriber.h"
 #include "../Source/PluginProcessor.h"
 #include "../Source/SongAnalyzer.h"
 #include "../Source/SongLayers.h"
+#include "../Source/LayerSplitter.h"
+#include "../Source/MidiClipboard.h"
+#include "../Source/FlScript.h"
 #include <iostream>
 #include <cstdio>
 #include <set>
@@ -12,6 +16,20 @@
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
+    // Medir la tonalidad en muchas canciones: MONOBOY_KEY_TEST=lista (un archivo por linea). Escribe "archivo raiz menor seguridad bpm".
+    if (auto* list = std::getenv ("MONOBOY_KEY_TEST"))
+    {
+        juce::StringArray files;
+        juce::File (list).readLines (files);
+        files.removeEmptyStrings();
+        for (const auto& f : files)
+        {
+            std::atomic<float> prog { 0.0f };
+            const auto a = SongAnalyzer::analyze (juce::File (f), prog, [] { return false; }, false);
+            std::cout << f << " " << a.root << " " << (int) a.minor << " " << a.keyConfidence << " " << a.bpm << "\n";
+        }
+        return 0;
+    }
     std::setvbuf (stdout, nullptr, _IONBF, 0);
     int failures = 0;
     auto check = [&] (bool ok, const char* what) { std::cout << (ok ? "OK   " : "FALLA ") << what << "\n"; if (! ok) ++failures; };
@@ -534,6 +552,244 @@ int main (int argc, char** argv)
         check (p2.getPattern().bass.size() == r.pattern.bass.size() && p2.getPattern().arp.size() == r.pattern.arp.size(), "las capas se guardan con el proyecto");
     }
 
+    // MIDI de toda la canción: leer lo que escribe el programa y guardarlo como MIDI
+    {
+        const auto r = MidiTranscriber::parse ("T 33 0 electric bass\nT 0 1 drums\nN 0 1.0 1.5 40 90\nN 1 1.0 1.1 36 120\nN 7 1 2 40 90\nN 0 2 2 40 90\nOK\n");
+        check (r.ok && r.tracks.size() == 2 && r.tracks[0].name == "electric bass" && r.notes.size() == 2, "MIDI completo: lee instrumentos y notas, y descarta las que no sirven");
+        check (! MidiTranscriber::parse ("T 0 0 piano\nN 0 0 1 60 90\n").ok, "MIDI completo: avisa si el programa no termino");
+        check (MidiTranscriber::parse ("ERROR sin memoria\n").error == "sin memoria", "MIDI completo: pasa el mensaje de error");
+
+        const auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("monoboy_completo.mid");
+        // a 120 BPM un compás dura 2 s; el primer tiempo 1 está en 1.0 s, así que debe caer en el compás 2
+        check (MidiTranscriber::writeMidiFile (r, 120.0, 1.0, f), "MIDI completo: se guarda");
+        juce::MidiFile mf; juce::FileInputStream in (f);
+        check (mf.readFrom (in) && mf.getNumTracks() == 3, "MIDI completo: una pista por instrumento");
+        bool bassOk = false, drumOk = false;
+        for (int t = 0; t < mf.getNumTracks(); ++t)
+            for (auto* ev : *mf.getTrack (t))
+                if (ev->message.isNoteOn())
+                {
+                    if (ev->message.getNoteNumber() == 40) bassOk = ev->message.getTimeStamp() == 3840.0 && ev->message.getChannel() == 1;
+                    if (ev->message.getNoteNumber() == 36) drumOk = ev->message.getTimeStamp() == 3840.0 && ev->message.getChannel() == 10;
+                }
+        check (bassOk && drumOk, "MIDI completo: las notas caen en su compas y la bateria va en el canal 10");
+        f.deleteFile();
+    }
+
+   #if ! JUCE_WINDOWS
+    // MIDI de toda la canción: abrir el programa, ver el progreso y poder detenerlo (con un programa de mentira)
+    {
+        const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("MonoBoy IA prueba");
+        dir.deleteRecursively();
+        dir.createDirectory();
+        dir.getChildFile ("dettato-f16.gguf").create();
+        const auto program = dir.getChildFile ("monoboy_midi");
+        auto script = [&] (const juce::String& body) { program.replaceWithText ("#!/bin/sh\n" + body, false, false, "\n"); program.setExecutePermission (true); };
+
+        const auto song = dir.getChildFile ("cancion.wav");
+        {
+            juce::AudioBuffer<float> b (2, 44100); b.clear();
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (new juce::FileOutputStream (song), 44100.0, 2, 16, {}, 0));
+            w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+        }
+        const auto before = juce::SystemStats::getEnvironmentVariable ("MONOBOY_IA_DIR", {});
+        setenv ("MONOBOY_IA_DIR", dir.getFullPathName().toRawUTF8(), 1);
+
+        // revisa que reciba 1 s de audio mono (44100 x 4 bytes) y la frecuencia
+        script ("echo 0.5 > \"$4.progreso\"; sleep 0.6\n[ $(wc -c < \"$2\") = 176400 ] && [ \"${3%.*}\" = 44100 ] && printf 'T 0 0 piano\\nN 0 0.1 0.5 60 90\\nOK\\n' > \"$4\"\n");
+        float seen = 0.0f;
+        const auto r = MidiTranscriber::transcribe (song, [&] (float v) { seen = juce::jmax (seen, v); }, {});
+        check (r.ok && r.notes.size() == 1 && std::abs (seen - 0.5f) < 0.01f, "MIDI completo: abre el programa, muestra el progreso y recibe las notas");
+
+        script ("exit 1\n");
+        check (MidiTranscriber::transcribe (song, {}, {}).error.isNotEmpty(), "MIDI completo: avisa si el programa falla");
+
+        script ("exec sleep 20\n");
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        const auto c = MidiTranscriber::transcribe (song, {}, [t0] { return juce::Time::getMillisecondCounterHiRes() - t0 > 500.0; });
+        check (! c.ok && juce::Time::getMillisecondCounterHiRes() - t0 < 5000.0, "MIDI completo: se puede detener");
+
+        if (before.isEmpty()) unsetenv ("MONOBOY_IA_DIR"); else setenv ("MONOBOY_IA_DIR", before.toRawUTF8(), 1);
+        dir.deleteRecursively();
+    }
+   #endif
+
+    // Separar melodía, acordes, bajo y arpegio
+    {
+        MidiTranscriber::Result r;
+        r.ok = true;
+        r.tracks = { { "Piano", 0, false }, { "Bajo", 38, false }, { "Lead", 80, false }, { "Guitarra", 27, false }, { "Bateria", 0, true } };
+        const double st = 15.0 / 100.0;
+        auto add = [&] (int t, double s, double l, int pitch) { r.notes.push_back ({ t, s * st + 0.01, (s + l) * st, pitch, 90 }); };
+        for (int b = 0; b < 4; ++b)
+        {
+            for (int q : { 57, 60, 64 }) add (0, b * 16, 8, q);
+            add (1, b * 16, 6, 33); add (1, b * 16 + 8, 4, 40);
+            for (auto [s, l, q] : { std::array<int, 3> { 0, 3, 76 }, { 3, 5, 74 }, { 10, 4, 72 } }) add (2, b * 16 + s, l, q);
+            const int arp[] = { 57, 60, 64, 69 };
+            for (int s = 0; s < 16; s += 2) add (3, b * 16 + s, 2, arp[(s / 2) % 4]);
+            add (4, b * 16, 1, 36);
+        }
+        SplitOptions so; so.bpm = 100.0; so.bars = 4;
+        const auto p = LayerSplitter::split (r, so);
+        check (p.chords.size() == 12 && p.bass.size() == 8 && p.notes.size() == 12 && p.arp.size() == 32, "capas: separa melodia, acordes, bajo y arpegio");
+        check (p.notes[1].pitch == 74 && p.notes[1].start == 3.0 && p.notes[1].length == 5.0, "capas: las notas quedan en su lugar");
+        so.melodyIsApart = true;
+        check (LayerSplitter::split (r, so).notes.empty(), "capas: con voz aparte no inventa otra melodia");
+
+        // un piano solo que hace todo: bajo con la izquierda, acorde y melodía encima
+        MidiTranscriber::Result solo;
+        solo.ok = true; solo.tracks = { { "Piano", 0, false } };
+        for (int b = 0; b < 2; ++b)
+            for (int q : { 45, 57, 60, 64, 76 }) solo.notes.push_back ({ 0, b * 16 * st, (b * 16 + 8) * st, q, 90 });
+        so.melodyIsApart = false; so.bars = 2;
+        const auto one = LayerSplitter::split (solo, so);
+        check (one.bass.size() == 2 && one.chords.size() == 6 && one.notes.size() == 2 && one.notes[0].pitch == 76, "capas: un piano solo tambien se separa");
+
+        // ida y vuelta por un archivo .mid
+        const auto f = juce::File::createTempFile (".mid");
+        MidiTranscriber::writeMidiFile (r, 100.0, 0.0, f);
+        double bpm = 0;
+        const auto back = LayerSplitter::readMidiFile (f, bpm);
+        f.deleteFile();
+        so.bars = 4;
+        const auto q = LayerSplitter::split (back, so);
+        check (back.ok && std::abs (bpm - 100.0) < 0.01 && q.notes.size() == 12 && q.arp.size() == 32 && q.bass.size() == 8, "capas: abre un archivo MIDI");
+        const auto junk = juce::File::createTempFile (".mid");
+        junk.replaceWithText ("no soy un midi");
+        check (! LayerSplitter::readMidiFile (junk, bpm).ok, "capas: un MIDI danado da un error claro");
+        junk.deleteFile();
+    }
+
+    // Copiar para FL
+    {
+        Pattern p; p.lengthSteps = 16;
+        p.notes = { { 60, 0, 8, 100 }, { 64, 8, 4, 90 } };
+        p.chords = { { 60, 0, 4, 80 }, { 67, 0, 4, 80 } };
+        const auto bytes = MelodyGenerator::midiForClipboard (p, 100.0);
+        auto notesIn = [] (const juce::MemoryBlock& b, int& tracks)
+        {
+            juce::MidiFile mf; juce::MemoryInputStream in (b, false);
+            int n = 0; tracks = 0;
+            if (! mf.readFrom (in)) return -1;
+            tracks = mf.getNumTracks();
+            for (int t = 0; t < tracks; ++t) for (auto* e : *mf.getTrack (t)) if (e->message.isNoteOn()) ++n;
+            return n;
+        };
+        int tracks = 0;
+        check (notesIn (bytes, tracks) == 3 && tracks == 1, "copiar para FL: una sola pista, sin notas encimadas");
+        check (notesIn (MelodyGenerator::midiForClipboard (p, 100.0, 2), tracks) == 2, "copiar para FL: solo una capa");
+        check (MelodyGenerator::midiForClipboard (Pattern(), 100.0).isEmpty(), "copiar para FL: sin notas no copia nada");
+        bool exact = true;
+        for (int extra = 0; extra < 40; ++extra)
+        {
+            auto q = p;
+            for (int i = 0; i < extra; ++i) q.notes.push_back ({ 40 + i, i * 0.37, 0.3, 90 });
+            const auto b = MelodyGenerator::midiForClipboard (q, 100.0);
+            exact = exact && b.getSize() % 16 == 0 && notesIn (b, tracks) == 3 + extra;
+        }
+        check (exact, "copiar para FL: el tamano no deja bytes de sobra");
+        if (MidiClipboard::isSupported())
+            check (MidiClipboard::copy (bytes) && notesIn (MidiClipboard::read(), tracks) == 3, "copiar para FL: llega al portapapeles de Windows");
+    }
+
+    // Script del piano roll de FL
+    {
+        const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::String::fromUTF8 ("MonoBoy script Jos\xc3\xa9"));
+        dir.deleteRecursively();
+        Pattern p; p.lengthSteps = 16;
+        p.notes = { { 72, 0, 8, 127 } };
+        p.bass = { { 36, 4, 2, 90 }, { 38, 8, 1.5, 90 } };
+        check (FlScript::install ({ dir }) && ! FlScript::send (Pattern(), 0, { dir }), "script para FL: queda instalado, y sin notas no manda nada");
+        check (FlScript::send (p, 3, { dir }), "script para FL: guarda las notas");
+        dir.getChildFile ("probar.py").replaceWithText (R"PY(import sys, types, runpy
+puestas = []
+class Note: pass
+class Dialog:
+    def __init__(s, t, d): s.v = {}
+    def addInputCombo(s, n, l, i): s.v[n] = i
+    def addInputCheckbox(s, n, v): s.v[n] = v
+    def getInputValue(s, n): return s.v[n]
+m = types.ModuleType("flpianoroll")
+m.Note = Note; m.ScriptDialog = Dialog
+m.score = types.SimpleNamespace(PPQ=96, addNote=puestas.append, clearNotes=lambda a: puestas.clear())
+sys.modules["flpianoroll"] = m
+def corre(cambios):
+    puestas.clear()
+    g = runpy.run_path(sys.argv[1])
+    f = g["createDialog"](); f.v.update(cambios); g["apply"](f)
+    return [(n.number, n.time, n.length, n.color) for n in puestas]
+assert corre({}) == [(36, 96, 48, 6), (38, 192, 36, 6)], puestas
+assert len(corre({"Que pegar": 0})) == 3
+import os
+os.remove(sys.argv[2])                  # sin el archivo de notas usa las guardadas
+assert len(corre({"Que pegar": 0})) == 3
+print("BIEN")
+)PY");
+        juce::ChildProcess py;
+        if (py.start (juce::StringArray { "python3", dir.getChildFile ("probar.py").getFullPathName(), dir.getChildFile ("MonoBoy-Lab.pyscript").getFullPathName(),
+                                          dir.getChildFile ("MonoBoy-Lab-notas.txt").getFullPathName() }))
+        {
+            const auto out = py.readAllProcessOutput();
+            if (! out.contains ("BIEN")) std::cout << out << "\n";
+            check (out.contains ("BIEN"), "script para FL: pega la capa elegida con su tiempo y color");
+        }
+        dir.deleteRecursively();
+    }
+
+    // Play, detener y escuchar notas detectadas
+    {
+        EscalaLabProcessor pr;
+        pr.setParamValue ("followHost", 0.0f);
+        pr.setParamValue ("bpm", 120.0f);
+        pr.setPlayConfigDetails (0, 2, 44100, 512);
+        pr.prepareToPlay (44100, 512);
+        Pattern p; p.lengthSteps = 16; p.notes = { { 60, 0, 1, 100 } };
+        pr.setPattern (p);
+        juce::AudioBuffer<float> buf (2, 512);
+        juce::MidiBuffer midi;
+        auto firstNote = [&] (int blocks)
+        {
+            int found = -1;
+            for (int i = 0; i < blocks; ++i)
+            {
+                midi.clear(); buf.clear();
+                pr.processBlock (buf, midi);
+                for (const auto m : midi) if (found < 0 && m.getMessage().isNoteOn()) found = m.getMessage().getNoteNumber();
+            }
+            return found;
+        };
+        pr.setPreviewing (true);
+        firstNote (60);                      // se queda a medio compás
+        pr.stopPreview();
+        firstNote (1);
+        check (! pr.isPreviewing() && pr.getPlayheadSteps() < 0.0, "detener: se calla y quita la linea");
+        pr.setPreviewing (true);
+        check (firstNote (4) == 60, "detener: Play vuelve a empezar desde el inicio");
+        Pattern heard = p; heard.notes[0].pitch = 72;
+        pr.stopPreview();
+        pr.setAudition (&heard);
+        pr.setPreviewing (true);
+        check (firstNote (4) == 72 && pr.getPattern().notes[0].pitch == 60, "escuchar notas detectadas sin tocar la melodia");
+        pr.stopPreview(); pr.setAudition (nullptr); pr.setPreviewing (true);
+        check (firstNote (4) == 60, "al terminar vuelve la melodia");
+    }
+
+    // MIDI de una canción real con el motor de verdad (opcional): MONOBOY_MIDI_TEST="cancion|bpm|primer tiempo|salida.mid"
+    const auto midiTest = juce::StringArray::fromTokens (juce::SystemStats::getEnvironmentVariable ("MONOBOY_MIDI_TEST", {}), "|", "");
+    if (midiTest.size() == 4)
+    {
+        const auto song = juce::File::getCurrentWorkingDirectory().getChildFile (midiTest[0]);
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        const auto r = MidiTranscriber::transcribe (song, {}, {});
+        std::cout << "     MIDI: " << (int) r.tracks.size() << " instrumentos, " << (int) r.notes.size() << " notas, "
+                  << (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0 << " s " << r.error << "\n";
+        for (const auto& t : r.tracks) std::cout << "       " << t.name << "\n";
+        check (r.ok && MidiTranscriber::writeMidiFile (r, midiTest[1].getDoubleValue(), midiTest[2].getDoubleValue(),
+                                                       juce::File::getCurrentWorkingDirectory().getChildFile (midiTest[3])), "MIDI completo: cancion real");
+    }
+
     // Canción real a capas (opcional): MONOBOY_LAYERS_TEST=archivo
     if (auto* lf = std::getenv ("MONOBOY_LAYERS_TEST"))
     {
@@ -545,6 +801,13 @@ int main (int argc, char** argv)
         const auto t0 = juce::Time::getMillisecondCounterHiRes();
         const auto r = SongLayers::transcribe (res, o);
         std::cout << "     desde compas " << r.startBar + 1 << ": " << r.summary << "  (" << juce::Time::getMillisecondCounterHiRes() - t0 << " ms)\n";
+        if (auto* out = std::getenv ("MONOBOY_LAYERS_OUT"))   // "capa inicio largo nota", contando desde el inicio de la canción
+        {
+            juce::String txt;
+            for (int l = 0; l < Pattern::numLayers; ++l)
+                for (const auto& n : r.pattern.layer (l)) txt << l << " " << (n.start + r.startBar * 16) << " " << n.length << " " << n.pitch << "\n";
+            juce::File (out).replaceWithText (txt);
+        }
         check (r.ok, "cancion real a capas");
     }
 

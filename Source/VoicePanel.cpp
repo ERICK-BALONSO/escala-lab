@@ -157,10 +157,16 @@ VoicePanel::VoicePanel (EscalaLabProcessor& p) : proc (p)
     pasteButton.onClick = [this]
     {
         if (! hasResult || result.pattern.notes.empty()) return;
+        proc.stopPreview();
         proc.setPattern (result.pattern);
         status = "Listo: " + juce::String (result.numNotes) + " notas pegadas en la variacion " + juce::String (proc.getSelectedVariation() + 1) + ".";
         if (onPasted) onPasted();
     };
+    playButton.setTooltip ("Escucha las notas que encontre, antes de pegarlas");
+    playButton.onClick = [this] { proc.togglePreview(); };
+    stopButton.setButtonText (juce::String::fromUTF8 ("\xe2\x96\xa0"));
+    stopButton.setTooltip ("Detener y regresar al inicio");
+    stopButton.onClick = [this] { proc.stopPreview(); };
     closeButton.onClick = [this] { if (onClose) onClose(); };
     cancelButton.onClick = [this] { job.reset(); stopTimer(); startTimerHz (20); status = "Cancelado."; updateButtons(); repaint(); };
     useKeyButton.onClick = [this]
@@ -206,7 +212,7 @@ VoicePanel::VoicePanel (EscalaLabProcessor& p) : proc (p)
 
     for (auto* c : std::initializer_list<juce::Component*> { &recordButton, &fileButton, &pasteButton, &closeButton, &useKeyButton, &octDown, &octUp,
                                                              &micBox, &quantBox, &snapToggle, &songToggle, &sensSlider, &sensLabel, &quantLabel,
-                                                             &octLabel, &micLabel, &midiChip, &cancelButton })
+                                                             &octLabel, &micLabel, &midiChip, &cancelButton, &playButton, &stopButton })
         addAndMakeVisible (c);
     octLabel.setText ("Octava 0", juce::dontSendNotification);
     updateButtons();
@@ -233,6 +239,7 @@ void VoicePanel::visibilityChanged()
         if (mic.isRecording()) toggleRecording();
         mic.close();
         stopTimer();
+        proc.setAudition (nullptr);
     }
 }
 
@@ -292,6 +299,8 @@ void VoicePanel::startJob (std::unique_ptr<VoiceJob> j)
 {
     hasResult = false;
     status = {};
+    proc.stopPreview();
+    proc.setAudition (nullptr);
     job = std::move (j);
     job->startThread (juce::Thread::Priority::low);
     startTimerHz (20);
@@ -327,10 +336,13 @@ void VoicePanel::redetect()
     o.bpm = currentBpm();
     o.quantize = quantBox.getSelectedItemIndex();
     o.snapToScale = snapToggle.getToggleState();
-    o.scaleMask = proc.getCombinedMask();
+    // si viene del lector de canciones manda la escala de la canción, no la que tengas puesta
+    const auto& song = proc.lastAnalysis;
+    o.scaleMask = fixedBpm > 0 && song.ok ? Scales::mask (song.root, song.minor ? 1 : 0) : proc.getCombinedMask();
     o.octaveShift = octaveShift;
     o.sensitivity = (float) sensSlider.getValue();
     result = MelodyDetector::toNotes (curve, o);
+    if (isVisible()) proc.setAudition (&result.pattern);
     // MIDI para arrastrar
     auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("MonoBoy-Lab").getChildFile ("MonoBoy_voz_a_midi.mid");
     f.getParentDirectory().createDirectory();
@@ -343,6 +355,10 @@ void VoicePanel::redetect()
 
 void VoicePanel::updateButtons()
 {
+    const bool canListen = hasResult && job == nullptr && ! mic.isRecording() && ! result.pattern.notes.empty();
+    playButton.setVisible (canListen);
+    stopButton.setVisible (canListen);
+    playButton.setButtonText (proc.isPreviewing() ? "Pausa (Espacio)" : "Escuchar (Espacio)");
     const bool busy = job != nullptr;
     const bool rec = mic.isRecording();
     recordButton.setButtonText (rec ? juce::String::fromUTF8 ("\xe2\x96\xa0 Detener") : juce::String::fromUTF8 ("\xe2\x97\x8f Grabar"));
@@ -356,6 +372,7 @@ void VoicePanel::updateButtons()
 
 void VoicePanel::timerCallback()
 {
+    playButton.setButtonText (proc.isPreviewing() ? "Pausa (Espacio)" : "Escuchar (Espacio)");
     if (job != nullptr)
     {
         if (job->done.load()) { jobFinished(); return; }
@@ -522,7 +539,8 @@ void VoicePanel::paint (juce::Graphics& g)
     lo -= 2; hi += 2;
     auto inner = pv.reduced (10.0f, 26.0f).withTrimmedTop (4.0f);
     const float rowH = inner.getHeight() / (float) (hi - lo + 1);
-    const auto mask = proc.getCombinedMask();
+    const auto& song = proc.lastAnalysis;
+    const auto mask = fixedBpm > 0 && song.ok ? Scales::mask (song.root, song.minor ? 1 : 0) : proc.getCombinedMask();
     for (int m = lo; m <= hi; ++m)
     {
         const float y = inner.getBottom() - (m - lo + 1) * rowH;
@@ -597,5 +615,7 @@ void VoicePanel::resized()
     useKeyButton.setBounds (596, oy + 12, 150, 32);
     midiChip.setBounds (w - 24 - 200 - 140, oy + 6, 134, 44);
     pasteButton.setBounds (w - 24 - 200, oy + 8, 200, 40);
+    stopButton.setBounds (previewArea().getRight() - 42, previewArea().getY() + 5, 34, 28);
+    playButton.setBounds (stopButton.getX() - 156, previewArea().getY() + 5, 150, 28);
     cancelButton.setBounds (w / 2 - 50, previewArea().getBottom() - 50, 100, 30);
 }

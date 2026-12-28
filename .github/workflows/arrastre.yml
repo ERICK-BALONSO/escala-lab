@@ -1,0 +1,53 @@
+name: Probar arrastre en Windows
+
+on:
+  push:
+    paths: ['Source/FileDrag.*', 'Source/MidiClipboard.*', 'Tests/DragTest.cpp', 'Source/PluginEditor.*', '.github/workflows/arrastre.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  arrastre:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar
+        run: |
+          cmake -B buildtest -DESCALALAB_TESTS=ON
+          cmake --build buildtest --config Release --target DragTest --parallel
+      - name: Arrastrar con el mouse
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem buildtest -Recurse -Filter DragTest.exe | Select-Object -First 1).FullName
+          $bad = 0
+          foreach ($k in 'juce','nuevo','app','incrustado') {
+            $log = Join-Path $env:RUNNER_TEMP "soltado-$k.txt"
+            $t = Start-Process $exe -ArgumentList 'destino',$log -PassThru
+            Start-Sleep 2
+            & $exe origen $k $log
+            if ($LASTEXITCODE -ne 0 -and $k -ne 'juce') { $bad = 1 }   # 'juce' solo es para comparar
+            Stop-Process -Id $t.Id -Force -ErrorAction SilentlyContinue
+          }
+          $t = Start-Process $exe -ArgumentList 'destino-lento' -PassThru
+          Start-Sleep 2
+          & $exe vivo; if ($LASTEXITCODE -ne 0) { $bad = 1 }
+          Stop-Process -Id $t.Id -Force -ErrorAction SilentlyContinue
+          $p = Start-Process $exe -ArgumentList 'fl' -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(40000)) { Write-Host 'FALLA: se colgo'; $p.Kill(); $bad = 1 } elseif ($p.ExitCode -ne 0) { $bad = 1 }
+          exit $bad
+      - name: Copiar en un programa y pegar en otro
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem buildtest -Recurse -Filter DragTest.exe | Select-Object -First 1).FullName
+          $bad = 0
+          Write-Host "Con el programa que copia abierto:"
+          $c = Start-Process $exe -ArgumentList 'copiar','8' -PassThru
+          Start-Sleep 3
+          & $exe leer; if ($LASTEXITCODE -ne 0) { $bad = 1 }
+          $c.WaitForExit()
+          Write-Host "Con el programa que copia ya cerrado:"
+          & $exe leer; if ($LASTEXITCODE -ne 0) { $bad = 1 }
+          exit $bad

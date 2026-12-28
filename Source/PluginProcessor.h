@@ -69,8 +69,10 @@ public:
     double getHostBpm() const { return hostBpm.load(); }
     double getEffectiveBpm() const;          // el BPM que usa el plugin ahora mismo
     void togglePreview() { setPreviewing (! isPreviewing()); }
+    void stopPreview();                      // detiene y regresa al inicio
+    void setAudition (const Pattern* p);     // escuchar otras notas sin tocar la melodía (nullptr = volver a la melodía)
 
-    juce::File exportMidiToTempFile (int what = 0); // para arrastrar a FL Studio (0 todo, 1 melodía, 2 acordes, 3 bajo, 4 arpegio)
+    juce::File exportMidiToTempFile (int what = 0, bool singleTrack = false); // para arrastrar a FL Studio (0 todo, 1 melodía, 2 acordes, 3 bajo, 4 arpegio)
 
     // ---- Capas (escuchar juntas o separadas) ----
     static juce::String layerParamId (int layer) { return "layer" + juce::String (layer); }
@@ -111,6 +113,7 @@ private:
     void parameterChanged (const juce::String&, float) override { triggerAsyncUpdate(); }
     void handleAsyncUpdate() override { refreshPlayback(); }
     void refreshPlayback();
+    std::unique_ptr<Pattern> audition;        // solo hilo de la interfaz
     Pattern playPattern;                      // lo que suena (protegido por lock)
     std::atomic<int> playPatternStyle { 0 }, playVersion { 1 };
     Pattern audioPattern;                     // copia que usa el hilo de audio

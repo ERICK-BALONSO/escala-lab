@@ -16,6 +16,7 @@ public:
     // ¿Está instalada la IA? (busca la carpeta con el modelo y la librería)
     static bool isAvailable();
     static juce::File findFolder();
+    static juce::Array<juce::File> candidateFolders();   // lugares donde puede estar la carpeta "IA"
 
     // audio: 1 o 2 canales a cualquier frecuencia. Devuelve las 4 pistas en estéreo a 44.1 kHz.
     // progress(0..1) se llama de vez en cuando; si shouldStop() devuelve true, se cancela.

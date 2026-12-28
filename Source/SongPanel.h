@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "SongAnalyzer.h"
 #include "SongLayers.h"
+#include "MidiTranscriber.h"
 
 // Una pista separada (batería, bajo, melodía) que puedes arrastrar a FL Studio.
 class StemChip : public juce::Component
@@ -23,6 +24,27 @@ private:
     juce::Colour colour;
     juce::File file;
     bool hover = false, dragging = false, overMidi = false;
+};
+
+// "MIDI de toda la cancion": clic = sacarlo (o detenerlo); cuando está listo, se arrastra a FL Studio.
+class FullMidiChip : public juce::Component,
+                     public juce::SettableTooltipClient
+{
+public:
+    void setIdle()                          { set ({}, false, 0.0f); }
+    void setWorking (float p)               { set ({}, true, p); }
+    void setReady (const juce::File& f)     { set (f, false, 1.0f); }
+    void paint (juce::Graphics&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseEnter (const juce::MouseEvent&) override { hover = true; repaint(); }
+    void mouseExit (const juce::MouseEvent&) override  { hover = false; repaint(); }
+    std::function<void()> onClick;          // solo cuando todavía no hay archivo
+private:
+    void set (const juce::File& f, bool w, float p) { file = f; working = w; progress = p; repaint(); }
+    juce::File file;
+    bool working = false, hover = false, dragging = false;
+    float progress = 0.0f;
 };
 
 // Pantalla "Analizar canción": sueltas un WAV/MP3 y te dice tonalidad, escala, BPM y ritmo,
@@ -66,7 +88,7 @@ private:
 
     juce::TextButton useAllButton { "Usar todo" }, useKeyButton { "Usar escala" }, useBpmButton { "Usar BPM" },
                      useRhythmButton { "Usar su ritmo" }, anotherButton { "Analizar otra" }, folderButton { "Abrir carpeta" },
-                     cancelButton { "Cancelar" }, closeButton { "Cerrar" }, swapButton { "Cambiar" },
+                     cancelButton { "Cancelar" }, closeButton { "Cerrar" }, swapButton { "Cambiar" }, altButton,
                      stopStemsButton { "Detener" }, separateButton { "Separar pistas" }, voiceMidiButton { "Melodia de la voz al piano roll" };
     StemChip vocalsChip { "Voz", juce::Colour (0xffa98bff) },
              instChip { "Instrumental (sin voz)", juce::Colour (0xff3cff6a) },
@@ -82,6 +104,14 @@ private:
     std::shared_ptr<std::atomic<bool>> layersCancel;
     bool layersWorking = false;
     void refreshPartBox();
-    void startLayers();
+    void startLayers (const juce::File& only = {});
+    std::shared_ptr<std::atomic<float>> layersProgress;
     void layersFinished (LayerResult r);
+
+    // ---- MIDI de toda la canción (un canal por instrumento) ----
+    struct FullMidiJob;
+    FullMidiChip fullMidiChip;
+    std::unique_ptr<FullMidiJob> fullMidiJob;
+    void toggleFullMidi();
+    void fullMidiFinished (const MidiTranscriber::Result& r);
 };

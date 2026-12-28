@@ -42,6 +42,7 @@ public:
     static std::vector<PitchFrame> track (const float* mono, int numSamples, double sampleRate,
                                           std::function<bool()> shouldStop = {});
     // Paso 2 (rápido): de la línea de altura a notas, con las opciones elegidas.
+    static std::pair<int, bool> keyOf (const float (&hist)[12]);   // tónica y si es menor, según cuánto suena cada nota
     static DetectedMelody toNotes (const std::vector<PitchFrame>& curve, const DetectOptions& opt);
 
     // Altura de un pedacito (para mostrar la nota en vivo mientras grabas). 0 si no hay nota.
