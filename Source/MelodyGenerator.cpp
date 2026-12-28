@@ -599,6 +599,47 @@ Pattern MelodyGenerator::generate (const GeneratorSettings& input, juce::int64 s
     return p;
 }
 
+juce::MemoryBlock MelodyGenerator::midiForClipboard (const Pattern& p, double bpm, int what)
+{
+    constexpr double ticksPerStep = 240.0;
+    juce::MidiMessageSequence seq;
+    seq.addEvent (juce::MidiMessage::tempoMetaEvent ((int) (60000000.0 / juce::jmax (20.0, bpm))), 0);
+    seq.addEvent (juce::MidiMessage::timeSignatureMetaEvent (4, 4), 0);
+
+    // si dos capas tocan la misma nota al mismo tiempo queda una sola: encimadas se cortarían entre ellas
+    std::vector<MelodyNote> notes;
+    for (int l = 0; l < Pattern::numLayers; ++l)
+        if (what == 0 || what == l + 1) notes.insert (notes.end(), p.layer (l).begin(), p.layer (l).end());
+    if (notes.empty()) return {};
+    std::sort (notes.begin(), notes.end(), [] (const MelodyNote& a, const MelodyNote& b) { return a.pitch != b.pitch ? a.pitch < b.pitch : a.start < b.start; });
+    std::vector<MelodyNote> clean;
+    for (const auto& n : notes)
+    {
+        if (! clean.empty() && clean.back().pitch == n.pitch && clean.back().start + clean.back().length > n.start + 0.001)
+        {
+            auto& last = clean.back();
+            if (n.start - last.start < 0.5) { last.length = juce::jmax (last.length, n.length); continue; }
+            last.length = n.start - last.start;
+        }
+        clean.push_back (n);
+    }
+    for (const auto& n : clean)
+    {
+        const double on = std::round (n.start * ticksPerStep);
+        seq.addEvent (juce::MidiMessage::noteOn (1, n.pitch, (juce::uint8) n.velocity), on);
+        seq.addEvent (juce::MidiMessage::noteOff (1, n.pitch), juce::jmax (on + 1, std::round ((n.start + n.length) * ticksPerStep) - 1));
+    }
+    seq.addEvent (juce::MidiMessage::endOfTrack(), (double) p.lengthSteps * ticksPerStep);
+    seq.sort();
+    seq.updateMatchedPairs();
+
+    juce::MidiFile mf;
+    mf.setTicksPerQuarterNote (960);
+    mf.addTrack (seq);
+    juce::MemoryOutputStream out;
+    return mf.writeTo (out, 0) ? out.getMemoryBlock() : juce::MemoryBlock();
+}
+
 bool MelodyGenerator::writeMidiFile (const Pattern& p, double bpm, const juce::File& file, int what)
 {
     constexpr int ppq = 960;

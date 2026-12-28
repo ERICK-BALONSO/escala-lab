@@ -382,6 +382,11 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     midiHelpButton.setTooltip ("Como mandar las notas directo a otro instrumento de FL, sin arrastrar");
     midiHelpButton.onClick = [this] { showMidiHelp(); };
     addAndMakeVisible (midiHelpButton);
+    copyButton.setTooltip ("Copia las notas y pegalas en el piano roll de FL con Ctrl + Shift + V, sin arrastrar nada");
+    copyButton.setColour (juce::TextButton::buttonColourId, Theme::neon);
+    copyButton.onClick = [this] { showCopyMenu(); };
+    addChildComponent (copyButton);
+    copyButton.setVisible (MidiClipboard::isSupported());
 
     // ---- Lector de canciones ----
     songButton.setColour (juce::TextButton::buttonColourId, Theme::accent1);
@@ -585,7 +590,9 @@ void EscalaLabEditor::resized()
     // ---- Abajo ----
     const int by = h - bottom + 8;
     const int dragW = w - 24 - 150 - 160 - 24 - 136;
-    dragZone.setBounds (10, by, dragW, 38);
+    const int copyW = MidiClipboard::isSupported() ? juce::jmin (270, dragW / 2) : 0;
+    copyButton.setBounds (10, by, copyW, 38);
+    dragZone.setBounds (10 + copyW + (copyW > 0 ? 6 : 0), by, dragW - copyW - (copyW > 0 ? 6 : 0), 38);
     playWithHostToggle.setBounds (16 + dragW + 2, by + 7, 130, 24);
     midiHelpButton.setBounds (16 + dragW + 136, by, 156, 38);
     saveButton.setBounds (w - 146, by, 136, 38);
@@ -732,6 +739,39 @@ void EscalaLabEditor::loadMidiFile (const juce::File& f)
     for (int i = 0; i < Pattern::numLayers; ++i) proc.setLayerOn (i, true);
     showSongPanel (false);
     showVoicePanel (false);
+}
+
+// Con varias capas pregunta cuál: en FL cada una suele ir en su propio instrumento.
+void EscalaLabEditor::showCopyMenu()
+{
+    const auto p = proc.getPlaybackPattern();
+    std::vector<int> used;
+    for (int i = 0; i < Pattern::numLayers; ++i) if (! p.layer (i).empty()) used.push_back (i);
+    if (used.size() < 2) { copyForFL (0); return; }
+
+    juce::PopupMenu m;
+    m.addSectionHeader ("Que quieres copiar?");
+    m.addItem (1, "Todo junto");
+    for (int i : used) m.addItem (i + 2, "Solo " + juce::String (Pattern::layerName (i)).toLowerCase());
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (copyButton),
+                     [safe = juce::Component::SafePointer<EscalaLabEditor> (this)] (int r) { if (safe && r > 0) safe->copyForFL (r - 1); });
+}
+
+void EscalaLabEditor::copyForFL (int what)
+{
+    const auto midi = MelodyGenerator::midiForClipboard (proc.getPlaybackPattern(), proc.getEffectiveBpm(), what);
+    const bool ok = MidiClipboard::copy (midi);
+    copyButton.setButtonText (ok ? "Copiado! Ctrl+Shift+V en FL" : midi.isEmpty() ? "No hay notas" : "No se pudo, intenta otra vez");
+    juce::Timer::callAfterDelay (6000, [safe = juce::Component::SafePointer<EscalaLabEditor> (this)]
+                                 { if (safe) safe->copyButton.setButtonText ("Copiar para FL"); });
+    if (! ok || copyHelpShown) return;
+    copyHelpShown = true;
+    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Notas copiadas",
+                                            "Ahora en FL Studio:\n\n"
+                                            "1. Clic derecho en tu instrumento > Piano roll.\n"
+                                            "2. Presiona Ctrl + Shift + V.\n"
+                                            "3. Si sale una ventana, pica Accept.\n\n"
+                                            "Para otra capa, copiala aqui y pegala en otro instrumento.", "Entendido", this);
 }
 
 void EscalaLabEditor::updateScaleInfo()

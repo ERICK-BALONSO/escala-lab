@@ -7,6 +7,7 @@
 #include "../Source/SongAnalyzer.h"
 #include "../Source/SongLayers.h"
 #include "../Source/LayerSplitter.h"
+#include "../Source/MidiClipboard.h"
 #include <iostream>
 #include <cstdio>
 #include <set>
@@ -658,6 +659,29 @@ int main (int argc, char** argv)
         junk.replaceWithText ("no soy un midi");
         check (! LayerSplitter::readMidiFile (junk, bpm).ok, "capas: un MIDI danado da un error claro");
         junk.deleteFile();
+    }
+
+    // Copiar para FL
+    {
+        Pattern p; p.lengthSteps = 16;
+        p.notes = { { 60, 0, 8, 100 }, { 64, 8, 4, 90 } };
+        p.chords = { { 60, 0, 4, 80 }, { 67, 0, 4, 80 } };
+        const auto bytes = MelodyGenerator::midiForClipboard (p, 100.0);
+        auto notesIn = [] (const juce::MemoryBlock& b, int& tracks)
+        {
+            juce::MidiFile mf; juce::MemoryInputStream in (b, false);
+            int n = 0; tracks = 0;
+            if (! mf.readFrom (in)) return -1;
+            tracks = mf.getNumTracks();
+            for (int t = 0; t < tracks; ++t) for (auto* e : *mf.getTrack (t)) if (e->message.isNoteOn()) ++n;
+            return n;
+        };
+        int tracks = 0;
+        check (notesIn (bytes, tracks) == 3 && tracks == 1, "copiar para FL: una sola pista, sin notas encimadas");
+        check (notesIn (MelodyGenerator::midiForClipboard (p, 100.0, 2), tracks) == 2, "copiar para FL: solo una capa");
+        check (MelodyGenerator::midiForClipboard (Pattern(), 100.0).isEmpty(), "copiar para FL: sin notas no copia nada");
+        if (MidiClipboard::isSupported())
+            check (MidiClipboard::copy (bytes) && notesIn (MidiClipboard::read(), tracks) == 3, "copiar para FL: llega al portapapeles de Windows");
     }
 
     // Play, detener y escuchar notas detectadas

@@ -6,6 +6,7 @@
 #include "SongPanel.h"
 #include "VoicePanel.h"
 #include "LayerSplitter.h"
+#include "MidiClipboard.h"
 
 // Pad de 16 pasos donde marcas el ritmo de ejemplo.
 class RhythmPad : public juce::Component
@@ -120,7 +121,8 @@ private:
     juce::TextButton playButton { "Play (Espacio)" }, stopButton, clearButton { "Limpiar" }, saveButton { "Guardar .mid" };
     juce::TextButton likeButton { "Me gusta" }, dislikeButton { "No me gusta" };
     juce::ComboBox presetBox;
-    juce::TextButton savePresetButton { "+" }, midiHelpButton { "MIDI directo a FL" };
+    juce::TextButton savePresetButton { "+" }, midiHelpButton { "MIDI directo a FL" }, copyButton { "Copiar para FL" };
+    bool copyHelpShown = false;
     juce::Label swingLabel, humanizeLabel;
     juce::Slider swingSlider, humanizeSlider;
     std::unique_ptr<SliderAttach> swingAtt, humanizeAtt;
@@ -129,6 +131,8 @@ private:
     void refreshPresetBox();
     void askPresetName();
     void showMidiHelp();
+    void showCopyMenu();
+    void copyForFL (int what);   // 0 = todo, 1..4 = una capa
     void updateLikeButtons();
 
     juce::Label barsLabel, octaveLabel, densityLabel, jumpsLabel, volumeLabel, styleNameLabel, bpmLabel, descLabel;

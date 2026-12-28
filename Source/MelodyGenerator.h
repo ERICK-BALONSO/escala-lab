@@ -65,6 +65,9 @@ public:
     // what: 0 = todo, 1 = solo melodía, 2 = solo acordes, 3 = solo bajo, 4 = solo arpegio
     static bool writeMidiFile (const Pattern& p, double bpm, const juce::File& file, int what = 0);
 
+    // Lo mismo, pero todo en una sola pista y en memoria: para copiar y pegar en el piano roll de FL.
+    static juce::MemoryBlock midiForClipboard (const Pattern& p, double bpm, int what = 0);
+
     // Swing (0..1) y humanizar (0..1): devuelve una copia con tiempos/fuerza ajustados.
     static Pattern applyFeel (const Pattern& p, float swing, float humanize);
 

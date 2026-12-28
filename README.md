@@ -2,6 +2,9 @@
 
 Plugin VST3 para FL Studio (y otros DAW) que te ayuda a hacer melodías sin saber teoría musical.
 
+## Nuevo en 0.12
+- **Copiar para FL** (Windows): copia todo o una sola capa, y pégala en el piano roll de FL con **Ctrl + Shift + V** (*Paste from MIDI clipboard*). Ya no hace falta arrastrar archivos.
+
 ## Nuevo en 0.11
 - **Capas de verdad**: "Todo en capas" y "Sacar MIDI" de cada pista ahora usan el lector de MIDI con IA (oye varias notas a la vez) y separan melodía, acordes, bajo y arpegio, cada uno con su color. Antes usaban un detector de una sola nota, aunque el paquete de IA estuviera instalado.
 - **El compás empieza donde debe**: se corrige el "uno" y el tempo según las notas.
