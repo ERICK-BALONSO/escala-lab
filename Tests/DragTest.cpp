@@ -7,6 +7,8 @@
 #include "../Source/FileDrag.h"
 #include "../Source/MidiClipboard.h"
 #include <windows.h>
+#include <ole2.h>
+#include <shellapi.h>
 #include <iostream>
 #include <thread>
 
@@ -33,6 +35,40 @@ struct Source : juce::Component
     }
     bool useJuce, started = false;
     juce::File file;
+};
+
+// Como FL: ventana en el mismo hilo que el plugin, que al recibir el archivo abre su propio diálogo antes de responder.
+struct FakeFL : IDropTarget
+{
+    HRESULT STDMETHODCALLTYPE QueryInterface (REFIID id, void** o) override
+    {
+        if (id == IID_IUnknown || id == IID_IDropTarget) { *o = this; return S_OK; }
+        *o = nullptr; return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return 1; }
+    ULONG STDMETHODCALLTYPE Release() override { return 1; }
+    HRESULT STDMETHODCALLTYPE DragEnter (IDataObject*, DWORD, POINTL, DWORD* e) override { *e = DROPEFFECT_COPY; return S_OK; }
+    HRESULT STDMETHODCALLTYPE DragOver (DWORD, POINTL, DWORD* e) override { *e = DROPEFFECT_COPY; return S_OK; }
+    HRESULT STDMETHODCALLTYPE DragLeave() override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE Drop (IDataObject* d, DWORD, POINTL, DWORD* e) override
+    {
+        FORMATETC f { CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL };
+        STGMEDIUM m {};
+        if (SUCCEEDED (d->GetData (&f, &m)))
+        {
+            wchar_t name[1024] {};
+            DragQueryFileW ((HDROP) m.hGlobal, 0, name, 1024);
+            got = juce::String (name);
+            ReleaseStgMedium (&m);
+        }
+        std::thread ([] { Sleep (1200); if (auto w = FindWindowW (nullptr, L"Import MIDI")) PostMessageW (w, WM_COMMAND, IDOK, 0); }).detach();
+        MessageBoxW (nullptr, L"Import MIDI", L"Import MIDI", MB_OK);
+        ++drops;
+        *e = DROPEFFECT_COPY;
+        return S_OK;
+    }
+    juce::String got;
+    int drops = 0;
 };
 
 static void mouse (DWORD flags, int x, int y)
@@ -80,6 +116,57 @@ int main (int argc, char** argv)
         juce::Timer::callAfterDelay (40000, [mm] { mm->stopDispatchLoop(); });
         mm->runDispatchLoop();
         return 0;
+    }
+
+    if (mode == "fl")
+    {
+        OleInitialize (nullptr);
+        EscalaLabProcessor proc;
+        proc.setPlayConfigDetails (0, 2, 44100, 512);
+        proc.prepareToPlay (44100, 512);
+        const int sw = GetSystemMetrics (SM_CXSCREEN), sh = GetSystemMetrics (SM_CYSCREEN);
+        WNDCLASSW wc {}; wc.lpfnWndProc = DefWindowProcW; wc.lpszClassName = L"FLFalso"; wc.hInstance = GetModuleHandleW (nullptr);
+        RegisterClassW (&wc);
+        auto main = CreateWindowExW (0, L"FLFalso", L"FL", WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN, 0, 0, sw, sh, nullptr, nullptr, wc.hInstance, nullptr);
+        FakeFL target;
+        const bool registered = SUCCEEDED (RegisterDragDrop (main, &target));
+        std::unique_ptr<juce::Component> ed (proc.createEditor());
+        const auto full = ed->getLocalBounds();
+        ed->addToDesktop (0, main);
+        ed->setTopLeftPosition (0, 0);
+        ed->setVisible (true);
+        const juce::Point<int> from { ed->getWidth() / 2 - 120, ed->getHeight() - 42 };
+        std::cout << "fl: pantalla " << sw << "x" << sh << ", el plugin mide " << full.toString() << " y tapa todo\n";
+        int beats = 0, beatsAtEnd = 0;   // para saber si la ventana sigue viva
+        struct Beat : juce::Timer { std::function<void()> f; void timerCallback() override { f(); } } beat;
+        beat.f = [&] { ++beats; };
+        beat.startTimer (50);
+        std::thread driver ([&]
+        {
+            Sleep (5000);
+            for (int turn = 0; turn < 2; ++turn)   // la segunda vez es la que fallaba en otros plugins
+            {
+                POINT p { from.x, juce::jmin (from.y, sh - 5) };
+                mouse (0, p.x, p.y); mouse (MOUSEEVENTF_LEFTDOWN, p.x, p.y);
+                const int tx = sw - 150, ty = 300;
+                for (int i = 1; i <= 25; ++i) mouse (0, p.x + (tx - p.x) * i / 25, p.y + (ty - p.y) * i / 25);
+                Sleep (300);
+                mouse (MOUSEEVENTF_LEFTUP, tx, ty);
+                Sleep (3000);
+            }
+            const int before = beats;
+            Sleep (1000);
+            beatsAtEnd = beats - before;
+            juce::MessageManager::callAsync ([mm] { mm->stopDispatchLoop(); });
+        });
+        mm->runDispatchLoop();
+        driver.join();
+        const bool ok = registered && target.drops == 2 && target.got.endsWith (".mid") && beatsAtEnd > 5 && ed->getLocalBounds() == full;
+        std::cout << (ok ? "OK   " : "FALLA ") << "arrastre dentro de un FL tapado: soltados " << target.drops << ", " << target.got
+                  << ", reloj " << beatsAtEnd << ", tamano final " << ed->getLocalBounds().toString() << "\n";
+        RevokeDragDrop (main);
+        std::cout.flush();
+        ExitProcess (ok ? 0 : 1);
     }
 
     const juce::File log { juce::String (argv[3]) };

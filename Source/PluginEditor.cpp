@@ -136,7 +136,7 @@ void DragZone::paint (juce::Graphics& g)
 void DragZone::mouseDrag (const juce::MouseEvent& e)
 {
     if (dragging || e.getDistanceFromDragStart() < 6) return;
-    const auto file = proc.exportMidiToTempFile (what);
+    const auto file = proc.exportMidiToTempFile (what, true);   // en una sola pista, para que FL no pregunte cuál
     if (! file.existsAsFile()) return;
     dragging = true;
     moved = true;
@@ -328,6 +328,8 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     styleLabel (tipLabel, "Espacio = play/pausa  |  teclas 1-8 = variaciones  |  Clic = poner nota  |  arrastrar = mover  |  borde derecho = alargar  |  clic derecho o doble clic = borrar  |  suelta un .mid aqui para abrirlo", 12.0f);
     addAndMakeVisible (tipLabel);
 
+    addChildComponent (notePanel);
+    addChildComponent (miniView);
     setResizable (true, true);
     setResizeLimits (1140, 700, 2400, 1500);
     setSize (1200, 820);
@@ -531,8 +533,72 @@ void EscalaLabEditor::paint (juce::Graphics& g)
     legend (x, Theme::noteOut, "Fuera de escala");
 }
 
+// ================= Aviso y vista al arrastrar =================
+void NotePanel::show (const juce::String& newTitle, const juce::String& newText, int seconds)
+{
+    title = newTitle;
+    text = newText;
+    setVisible (true);
+    toFront (false);
+    repaint();
+    startTimer (seconds * 1000);
+}
+
+void NotePanel::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat().reduced (2.0f);
+    g.setColour (Theme::bg);
+    g.fillRoundedRectangle (r, 14.0f);
+    Theme::drawNeonPanel (g, r, 14.0f);
+    auto in = getLocalBounds().reduced (22, 16);
+    g.setColour (Theme::neon);
+    g.setFont (juce::FontOptions (17.0f, juce::Font::bold));
+    g.drawText (title, in.removeFromTop (26), juce::Justification::centredLeft);
+    g.setColour (Theme::textDim);
+    g.setFont (juce::FontOptions (12.0f));
+    g.drawText ("Clic aqui para cerrar", in.removeFromBottom (18), juce::Justification::centredRight);
+    g.setColour (Theme::text);
+    g.setFont (juce::FontOptions (14.0f));
+    g.drawFittedText (text, in, juce::Justification::topLeft, 14);
+}
+
+void DragMiniView::paint (juce::Graphics& g)
+{
+    g.fillAll (Theme::bg);
+    Theme::drawNeonPanel (g, getLocalBounds().toFloat().reduced (3.0f), 12.0f);
+    auto in = getLocalBounds().reduced (14, 10);
+    g.setColour (Theme::neon);
+    g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
+    g.drawText ("Suelta el MIDI en FL", in.removeFromTop (22), juce::Justification::centredLeft);
+    g.setColour (Theme::text);
+    g.setFont (juce::FontOptions (12.5f));
+    g.drawFittedText ("En tu instrumento del Channel Rack o en su Piano roll", in, juce::Justification::topLeft, 2);
+}
+
+void EscalaLabEditor::fileDragStarted()
+{
+    if (! sizeBeforeDrag.isEmpty()) return;
+    sizeBeforeDrag = getLocalBounds();
+    miniView.setVisible (true);
+    miniView.toFront (false);
+    setResizeLimits (200, 60, 2400, 1500);
+    setSize (300, 80);
+}
+
+void EscalaLabEditor::fileDragEnded()
+{
+    if (sizeBeforeDrag.isEmpty()) return;
+    const auto before = sizeBeforeDrag;
+    sizeBeforeDrag = {};
+    miniView.setVisible (false);
+    setSize (before.getWidth(), before.getHeight());
+    setResizeLimits (1140, 700, 2400, 1500);
+}
+
 void EscalaLabEditor::resized()
 {
+    if (! sizeBeforeDrag.isEmpty()) { miniView.setBounds (getLocalBounds()); return; }
+    notePanel.setBounds (getLocalBounds().withSizeKeepingCentre (640, 300));
     const int w = getWidth(), h = getHeight();
 
     // ---- Encabezado ----
@@ -664,7 +730,7 @@ void EscalaLabEditor::askPresetName()
 
 void EscalaLabEditor::showMidiHelp()
 {
-    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Mandar las notas directo a otro instrumento",
+    notePanel.show ("Mandar las notas directo a otro instrumento",
         "Enciende 'Sonar con FL' (abajo): asi MonoBoy-Lab manda sus notas por MIDI\n"
         "cuando FL esta en Play (melodia por el canal 1 y acordes por el canal 2).\n\n"
         "1. En FL, abre MonoBoy-Lab, clic en el engrane (arriba a la izquierda)\n"
@@ -674,7 +740,7 @@ void EscalaLabEditor::showMidiHelp()
         "3. Dale Play: el piano toca tu melodia. Para tenerla en su piano roll,\n"
         "    graba con el boton de grabar de FL.\n\n"
         "Tip: baja el volumen de MonoBoy-Lab si solo quieres oir el otro instrumento.",
-        "Entendido", this);
+        60);
 }
 
 void EscalaLabEditor::updateLikeButtons()
@@ -733,7 +799,7 @@ void EscalaLabEditor::loadMidiFile (const juce::File& f)
     auto r = LayerSplitter::readMidiFile (f, bpm);
     if (! r.ok)
     {
-        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "MIDI", r.error, "Entendido", this);
+        notePanel.show ("MIDI", r.error, 10);
         return;
     }
     // empieza en el compás de la primera nota
@@ -793,15 +859,12 @@ void EscalaLabEditor::copyForFL (int what, bool afterFailedDrag)
                                  { if (safe) safe->copyButton.setButtonText ("Copiar para FL"); });
     if (! ok || (copyHelpShown && ! afterFailedDrag)) return;
     copyHelpShown = true;
-    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, afterFailedDrag ? "Ahi no se pudo soltar" : "Notas copiadas",
-                                            juce::String (afterFailedDrag ? "No importa, ya copie las notas. " : "") + "Ahora en FL Studio:\n\n"
-                                            "1. Clic derecho en tu instrumento > Piano roll.\n"
-                                            "2. Presiona Ctrl + Shift + V.\n"
-                                            "3. Si sale una ventana, pica Accept.\n\n"
-                                            + juce::String (script ? "Si no se pega: en el piano roll abre Tools (la llave) > Script > MonoBoy-Lab.\n"
-                                                                     "Despues basta con Ctrl + Alt + Y. Si no aparece, reinicia FL una vez.\n\n" : "") +
-                                            
-                                            "Para otra capa, copiala aqui y pegala en otro instrumento.", "Entendido", this);
+    juce::String text = afterFailedDrag ? "Sueltalo encima del nombre de tu instrumento en el Channel Rack, o adentro de su Piano roll.\n\n"
+                                          "Tambien ya te copie las notas:\n" : "";
+    text << "1. En FL: clic derecho en tu instrumento > Piano roll.\n"
+            "2. Presiona Ctrl + Shift + V. Si sale una ventana, pica Accept.\n";
+    if (script) text << "\nSi no se pega: en el Piano roll abre Tools (la llave) > Script > MonoBoy-Lab. Despues basta con Ctrl + Alt + Y.\n";
+    notePanel.show (afterFailedDrag ? "Ahi no se pudo soltar" : "Notas copiadas", text, 30);
 }
 
 void EscalaLabEditor::updateScaleInfo()

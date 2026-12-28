@@ -72,7 +72,7 @@ public:
     void stopPreview();                      // detiene y regresa al inicio
     void setAudition (const Pattern* p);     // escuchar otras notas sin tocar la melodía (nullptr = volver a la melodía)
 
-    juce::File exportMidiToTempFile (int what = 0); // para arrastrar a FL Studio (0 todo, 1 melodía, 2 acordes, 3 bajo, 4 arpegio)
+    juce::File exportMidiToTempFile (int what = 0, bool singleTrack = false); // para arrastrar a FL Studio (0 todo, 1 melodía, 2 acordes, 3 bajo, 4 arpegio)
 
     // ---- Capas (escuchar juntas o separadas) ----
     static juce::String layerParamId (int layer) { return "layer" + juce::String (layer); }

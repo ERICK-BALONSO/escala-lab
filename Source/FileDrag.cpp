@@ -47,9 +47,13 @@ void FileDrag::start (const juce::File& file, juce::Component* source, std::func
                 auto* peer = safe->getPeer();
                 DWORD effect = DROPEFFECT_NONE;
                 ReleaseCapture();
+                auto* host = safe->findParentComponentOfClass<Host>();
+                const juce::WeakReference<juce::Component> hostAlive (dynamic_cast<juce::Component*> (host));
+                if (host != nullptr) host->fileDragStarted();
                 const auto r = SHDoDragDrop (peer != nullptr ? (HWND) peer->getNativeHandle() : nullptr, data, nullptr, DROPEFFECT_COPY | DROPEFFECT_LINK, &effect);
                 dropped = r == DRAGDROP_S_DROP && effect != DROPEFFECT_NONE;
                 data->Release();
+                if (host != nullptr && hostAlive != nullptr) host->fileDragEnded();
             }
         if (ole) OleUninitialize();
         active = false;

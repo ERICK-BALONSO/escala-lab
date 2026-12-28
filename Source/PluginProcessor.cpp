@@ -255,7 +255,7 @@ void EscalaLabProcessor::setAudition (const Pattern* p)
     refreshPlayback();
 }
 
-juce::File EscalaLabProcessor::exportMidiToTempFile (int what)
+juce::File EscalaLabProcessor::exportMidiToTempFile (int what, bool singleTrack)
 {
     const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("MonoBoy-Lab");
     dir.createDirectory();
@@ -266,6 +266,11 @@ juce::File EscalaLabProcessor::exportMidiToTempFile (int what)
                         + (what == 1 ? "_melodia" : what == 2 ? "_acordes" : what == 3 ? "_bajo" : what == 4 ? "_arpegio" : "") + ".mid";
     auto file = dir.getChildFile (name);
     if (file.existsAsFile() && ! file.deleteFile()) file = file.getNonexistentSibling();   // FL todavía lo tiene abierto
+    if (singleTrack)
+    {
+        const auto midi = MelodyGenerator::midiForClipboard (getPlaybackPattern(), getEffectiveBpm(), what);
+        return ! midi.isEmpty() && file.replaceWithData (midi.getData(), midi.getSize()) ? file : juce::File();
+    }
     if (MelodyGenerator::writeMidiFile (getPlaybackPattern(), getEffectiveBpm(), file, what))
         return file;
     return {};

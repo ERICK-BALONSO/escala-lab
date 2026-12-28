@@ -31,6 +31,7 @@ jobs:
             if ($LASTEXITCODE -ne 0 -and $k -ne 'juce') { $bad = 1 }   # 'juce' solo es para comparar
             Stop-Process -Id $t.Id -Force -ErrorAction SilentlyContinue
           }
+          & $exe fl; if ($LASTEXITCODE -ne 0) { $bad = 1 }
           exit $bad
       - name: Copiar en un programa y pegar en otro
         shell: pwsh

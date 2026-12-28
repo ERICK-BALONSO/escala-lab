@@ -2,6 +2,10 @@
 
 Plugin VST3 para FL Studio (y otros DAW) que te ayuda a hacer melodías sin saber teoría musical.
 
+## Nuevo en 0.14
+- **Arrastrar a FL**: mientras arrastras un MIDI, la ventana de MonoBoy-Lab se hace chiquita para dejar a la vista el Channel Rack y el Piano roll. Al soltar regresa a su tamaño. El MIDI va en una sola pista.
+- Los avisos ya no son ventanas aparte que podían quedarse detrás de FL y bloquear el plugin.
+
 ## Nuevo en 0.13
 - **Script para FL**: "Copiar para FL" también deja las notas en un script del piano roll. En FL: *Tools > Script > MonoBoy-Lab*, y después **Ctrl + Alt + Y** para repetirlo. No usa el portapapeles ni arrastrar, y cada capa llega con su color. Se guarda en `Documentos\Image-Line\FL Studio\Settings\Piano roll scripts`.
 

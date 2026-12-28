@@ -80,13 +80,38 @@ private:
     bool leaving = false;
 };
 
+// Aviso encima de la pantalla que no bloquea nada: se quita con un clic o solo.
+// (Las ventanas de aviso normales se pueden quedar escondidas detrás de FL y parece que el plugin se trabó.)
+class NotePanel : public juce::Component, private juce::Timer
+{
+public:
+    void show (const juce::String& newTitle, const juce::String& newText, int seconds);
+    void paint (juce::Graphics&) override;
+    void mouseUp (const juce::MouseEvent&) override { setVisible (false); }
+private:
+    void timerCallback() override { stopTimer(); setVisible (false); }
+    juce::String title, text;
+};
+
+// Lo que se ve mientras arrastras un MIDI hacia FL.
+class DragMiniView : public juce::Component
+{
+public:
+    void paint (juce::Graphics&) override;
+};
+
 class EscalaLabEditor : public juce::AudioProcessorEditor,
                         public juce::FileDragAndDropTarget,
+                        public FileDrag::Host,
                         private juce::Timer
 {
 public:
     explicit EscalaLabEditor (EscalaLabProcessor&);
     ~EscalaLabEditor() override;
+
+    // Mientras arrastras un MIDI, la ventana se hace chiquita para dejar a la vista el Channel Rack y el Piano roll.
+    void fileDragStarted() override;
+    void fileDragEnded() override;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -128,6 +153,9 @@ private:
     juce::ComboBox presetBox;
     juce::TextButton savePresetButton { "+" }, midiHelpButton { "MIDI directo a FL" }, copyButton { "Copiar para FL" };
     bool copyHelpShown = false;
+    NotePanel notePanel;
+    DragMiniView miniView;
+    juce::Rectangle<int> sizeBeforeDrag;   // vacío si no se está arrastrando
     juce::Label swingLabel, humanizeLabel;
     juce::Slider swingSlider, humanizeSlider;
     std::unique_ptr<SliderAttach> swingAtt, humanizeAtt;
