@@ -1,8 +1,11 @@
 // Prueba de arrastre en Windows con el mouse de verdad (SendInput):
 //   DragTest destino <archivo>          ventana que recibe archivos y anota lo que le sueltan
+//   DragTest copiar <segundos>          copia un MIDI y se queda abierto ese tiempo (0 = se cierra de inmediato)
+//   DragTest leer                       lo lee desde otro programa, como haría FL
 //   DragTest origen <juce|nuevo|app|incrustado> <archivo>   arrastra desde nuestra ventana hasta esa
 #include "../Source/PluginEditor.h"
 #include "../Source/FileDrag.h"
+#include "../Source/MidiClipboard.h"
 #include <windows.h>
 #include <iostream>
 #include <thread>
@@ -49,6 +52,23 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI gui;
     const juce::String mode = argc > 1 ? argv[1] : "", kind = argc > 2 ? argv[2] : "";
     auto* mm = juce::MessageManager::getInstance();
+
+    if (mode == "copiar" || mode == "leer")
+    {
+        Pattern p; p.lengthSteps = 16; p.notes = { { 60, 0, 4, 100 }, { 64, 4, 4, 100 } };
+        const auto midi = MelodyGenerator::midiForClipboard (p, 100.0);
+        if (mode == "copiar")
+        {
+            const bool ok = MidiClipboard::copy (midi);
+            std::cout << "copiar: " << ok << "\n";
+            Sleep ((DWORD) kind.getIntValue() * 1000);
+            return ok ? 0 : 1;
+        }
+        const auto got = MidiClipboard::read();
+        const bool same = got.getSize() >= midi.getSize() && std::memcmp (got.getData(), midi.getData(), midi.getSize()) == 0;
+        std::cout << (same ? "OK   " : "FALLA ") << "pegar desde otro programa (" << got.getSize() << " bytes)\n";
+        return same ? 0 : 1;
+    }
 
     if (mode == "destino")
     {
