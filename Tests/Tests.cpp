@@ -681,6 +681,15 @@ int main (int argc, char** argv)
         check (notesIn (bytes, tracks) == 3 && tracks == 1, "copiar para FL: una sola pista, sin notas encimadas");
         check (notesIn (MelodyGenerator::midiForClipboard (p, 100.0, 2), tracks) == 2, "copiar para FL: solo una capa");
         check (MelodyGenerator::midiForClipboard (Pattern(), 100.0).isEmpty(), "copiar para FL: sin notas no copia nada");
+        bool exact = true;
+        for (int extra = 0; extra < 40; ++extra)
+        {
+            auto q = p;
+            for (int i = 0; i < extra; ++i) q.notes.push_back ({ 40 + i, i * 0.37, 0.3, 90 });
+            const auto b = MelodyGenerator::midiForClipboard (q, 100.0);
+            exact = exact && b.getSize() % 16 == 0 && notesIn (b, tracks) == 3 + extra;
+        }
+        check (exact, "copiar para FL: el tamano no deja bytes de sobra");
         if (MidiClipboard::isSupported())
             check (MidiClipboard::copy (bytes) && notesIn (MidiClipboard::read(), tracks) == 3, "copiar para FL: llega al portapapeles de Windows");
     }

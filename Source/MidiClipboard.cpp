@@ -46,13 +46,16 @@ bool MidiClipboard::copy (const juce::MemoryBlock& midi)
     if (auto* p = GlobalLock (mem)) { std::memcpy (p, midi.getData(), midi.getSize()); GlobalUnlock (mem); }
     else { GlobalFree (mem); return false; }
 
-    OwnerWindow owner;
-    OpenedClipboard cb (owner.h);
-    if (! cb.ok) { GlobalFree (mem); return false; }
-    EmptyClipboard();
-    const bool ok = SetClipboardData (midiFormat(), mem) != nullptr;
-    if (! ok) GlobalFree (mem);   // si salió bien, la memoria ya es de Windows
-    return ok;
+    {
+        OwnerWindow owner;
+        OpenedClipboard cb (owner.h);
+        if (! cb.ok) { GlobalFree (mem); return false; }
+        EmptyClipboard();
+        if (SetClipboardData (midiFormat(), mem) == nullptr) { GlobalFree (mem); return false; }   // si sale bien, la memoria ya es de Windows
+    }
+    // comprobar que de verdad quedó: solo entonces decimos "Copiado"
+    const auto back = read();
+    return back.getSize() >= midi.getSize() && std::memcmp (back.getData(), midi.getData(), midi.getSize()) == 0;
 }
 
 juce::MemoryBlock MidiClipboard::read()

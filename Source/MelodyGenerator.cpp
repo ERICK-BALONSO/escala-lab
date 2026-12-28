@@ -633,11 +633,20 @@ juce::MemoryBlock MelodyGenerator::midiForClipboard (const Pattern& p, double bp
     seq.sort();
     seq.updateMatchedPairs();
 
-    juce::MidiFile mf;
-    mf.setTicksPerQuarterNote (960);
-    mf.addTrack (seq);
-    juce::MemoryOutputStream out;
-    return mf.writeTo (out, 0) ? out.getMemoryBlock() : juce::MemoryBlock();
+    auto toBytes = [] (const juce::MidiMessageSequence& track)
+    {
+        juce::MidiFile mf;
+        mf.setTicksPerQuarterNote (960);
+        mf.addTrack (track);
+        juce::MemoryOutputStream out;
+        return mf.writeTo (out, 0) ? out.getMemoryBlock() : juce::MemoryBlock();
+    };
+    // Windows puede redondear el tamaño de lo copiado y dejar bytes de más al final, que no son MIDI.
+    // Un texto de relleno (4 bytes + letras) deja el tamaño justo en un múltiplo de 16.
+    const int spare = (int) ((toBytes (seq).getSize() + 4) % 16);
+    seq.addEvent (juce::MidiMessage::textMetaEvent (1, juce::String::repeatedString (" ", (16 - spare) % 16)), 0);
+    seq.sort();
+    return toBytes (seq);
 }
 
 bool MelodyGenerator::writeMidiFile (const Pattern& p, double bpm, const juce::File& file, int what)
