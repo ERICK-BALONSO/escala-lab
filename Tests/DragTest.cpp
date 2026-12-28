@@ -61,7 +61,7 @@ struct FakeFL : IDropTarget
             got = juce::String (name);
             ReleaseStgMedium (&m);
         }
-        std::thread ([ms = wait] { Sleep (ms); if (auto w = FindWindowW (nullptr, L"Import MIDI")) PostMessageW (w, WM_COMMAND, IDOK, 0); }).detach();
+        std::thread ([ms = wait] { Sleep (ms); if (auto w = FindWindowW (nullptr, L"Import MIDI")) PostMessageW (w, WM_CLOSE, 0, 0); }).detach();
         MessageBoxW (nullptr, L"Import MIDI", L"Import MIDI", MB_OK);
         ++drops;
         *e = DROPEFFECT_COPY;
