@@ -192,7 +192,9 @@ private:
     DragZone dragZone { proc, 0, juce::String::fromUTF8 ("\xe2\x86\x97  Arrastra a FL Studio (MIDI)") };
     LayerButton layerButtons[Pattern::numLayers] { { proc, 0 }, { proc, 1 }, { proc, 2 }, { proc, 3 } };
     juce::TextButton allLayersButton { "Todas" };
-    juce::Label layersLabel, layersHint;
+    juce::Label layersLabel;
+    // A partir de la melodía que te gustó: variarla, cambiarle el ritmo o las notas, y regresar a las de antes
+    juce::TextButton remixButton { "Variar esta" }, newRhythmButton { "Otro ritmo" }, newNotesButton { "Otras notas" }, backButton, forwardButton;
     void updateLayerButtons();
     std::unique_ptr<SplashScreen> splash;
     juce::Label tipLabel;

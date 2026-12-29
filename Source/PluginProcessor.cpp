@@ -76,7 +76,7 @@ std::array<bool, 12> EscalaLabProcessor::getCombinedMask() const
 }
 
 // ---------- Melodías ----------
-void EscalaLabProcessor::generateVariations()
+GeneratorSettings EscalaLabProcessor::getGeneratorSettings() const
 {
     GeneratorSettings s;
     s.root = getRoot();
@@ -88,15 +88,90 @@ void EscalaLabProcessor::generateVariations()
     s.jumps = params.getRawParameterValue ("jumps")->load();
     s.useRhythm = params.getRawParameterValue ("useRhythm")->load() > 0.5f;
     s.rhythm = getRhythm();
-    const int style = (int) params.getRawParameterValue ("style")->load();
+    s.style = (int) params.getRawParameterValue ("style")->load();
     s.withChords = params.getRawParameterValue ("chords")->load() > 0.5f;
+    return s;
+}
+
+// ---- Historial ----
+void EscalaLabProcessor::saveCurrentBatch()
+{
+    if (historyPos < 0) return;
+    auto& b = history[(size_t) historyPos];
+    {
+        const juce::SpinLock::ScopedLockType sl (lock);
+        b.patterns = variations;   // con lo que hayas editado a mano
+    }
+    b.ratings = ratings;
+    b.selected = selected.load();
+}
+
+void EscalaLabProcessor::showBatch (const Batch& b)
+{
+    {
+        const juce::SpinLock::ScopedLockType sl (lock);
+        variations = b.patterns;
+    }
+    ratings = b.ratings;
+    selected = b.selected;
+    resetPreview = true;
+    if (! previewing.load()) playheadSteps = -1.0;
+    refreshPlayback();
+    ++patternVersion;
+}
+
+void EscalaLabProcessor::addBatch (Batch b)
+{
+    saveCurrentBatch();
+    history.resize ((size_t) (historyPos + 1));
+    history.push_back (std::move (b));
+    if ((int) history.size() > maxHistory) history.erase (history.begin());
+    historyPos = (int) history.size() - 1;
+    showBatch (history.back());
+}
+
+void EscalaLabProcessor::openBatch (int index)
+{
+    saveCurrentBatch();
+    historyPos = index;
+    showBatch (history[(size_t) index]);
+}
+
+void EscalaLabProcessor::remixSelected (MelodyGenerator::Remix what)
+{
+    const auto source = getPattern();
+    if (source.notes.empty()) return;
+    const auto s = getGeneratorSettings();
+    Batch b;
+    b.patterns[0] = source;
+    std::vector<const std::vector<MelodyNote>*> avoid { &source.notes };
+    for (int i = 1; i < numVariations; ++i)
+    {
+        auto& p = b.patterns[(size_t) i];
+        p = MelodyGenerator::remix (source, s, what, (float) i / (float) (numVariations - 1), nextSeed + i, avoid);
+        avoid.push_back (&p.notes);
+    }
+    nextSeed += 104729;
+    b.selected = 1;
+    addBatch (std::move (b));
+}
+
+void EscalaLabProcessor::generateVariations()
+{
+    const auto s = getGeneratorSettings();
+    const int style = s.style;
     juce::Random lr (nextSeed);
     std::vector<int> allowedStyles;
     for (int st = 0; st < Styles::numStyles; ++st)
         if (std::find (dislikedStyles.begin(), dislikedStyles.end(), st) == dislikedStyles.end()) allowedStyles.push_back (st);
     if (allowedStyles.empty()) for (int st = 0; st < Styles::numStyles; ++st) allowedStyles.push_back (st);
 
-    std::array<Pattern, numVariations> fresh;
+    // que no se parezcan entre ellas ni a las de las últimas tandas
+    std::vector<const std::vector<MelodyNote>*> avoid;
+    for (size_t h = history.size() > 8 ? history.size() - 8 : 0; h < history.size(); ++h)
+        for (auto& p : history[h].patterns) avoid.push_back (&p.notes);
+
+    Batch b;
     for (int i = 0; i < numVariations; ++i)
     {
         // "Sorpresa": cada variación con un estilo distinto (sin los que no te gustaron)
@@ -113,20 +188,11 @@ void EscalaLabProcessor::generateVariations()
                 si.rhythmFreedom = 0.25f;
             }
         }
-        fresh[(size_t) i] = MelodyGenerator::generate (si, nextSeed + i * 7919);
+        b.patterns[(size_t) i] = MelodyGenerator::generate (si, nextSeed + i, avoid);
+        avoid.push_back (&b.patterns[(size_t) i].notes);
     }
     nextSeed += 104729;
-
-    {
-        const juce::SpinLock::ScopedLockType sl (lock);
-        variations = fresh;
-    }
-    ratings.fill (0);
-    selected = 0;
-    resetPreview = true;
-    if (! previewing.load()) playheadSteps = -1.0;
-    refreshPlayback();
-    ++patternVersion;
+    addBatch (std::move (b));
 }
 
 void EscalaLabProcessor::refreshPlayback()
@@ -521,6 +587,9 @@ void EscalaLabProcessor::setStateInformation (const void* data, int sizeInBytes)
             rhythm = rh;
             if (v > 0) variations = loaded;
         }
+        history.assign (1, {});   // el historial empieza en lo que se acaba de abrir
+        historyPos = 0;
+        ratings.fill (0);
         selected = juce::jlimit (0, numVariations - 1, extra->getIntAttribute ("selected"));
         xml->removeChildElement (extra, true);
     }
