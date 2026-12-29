@@ -158,11 +158,12 @@ VoicePanel::VoicePanel (EscalaLabProcessor& p) : proc (p)
     {
         if (! hasResult || result.pattern.notes.empty()) return;
         proc.stopPreview();
+        proc.clearLoop();
         proc.setPattern (result.pattern);
         status = "Listo: " + juce::String (result.numNotes) + " notas pegadas en la variacion " + juce::String (proc.getSelectedVariation() + 1) + ".";
         if (onPasted) onPasted();
     };
-    playButton.setTooltip ("Escucha las notas que encontre, antes de pegarlas");
+    playButton.setTooltip ("Escucha las notas que encontre, antes de pegarlas (barra espaciadora)");
     playButton.onClick = [this] { proc.togglePreview(); };
     stopButton.setButtonText (juce::String::fromUTF8 ("\xe2\x96\xa0"));
     stopButton.setTooltip ("Detener y regresar al inicio");
@@ -358,7 +359,7 @@ void VoicePanel::updateButtons()
     const bool canListen = hasResult && job == nullptr && ! mic.isRecording() && ! result.pattern.notes.empty();
     playButton.setVisible (canListen);
     stopButton.setVisible (canListen);
-    playButton.setButtonText (proc.isPreviewing() ? "Pausa (Espacio)" : "Escuchar (Espacio)");
+    playButton.setPlaying (proc.isPreviewing());
     const bool busy = job != nullptr;
     const bool rec = mic.isRecording();
     recordButton.setButtonText (rec ? juce::String::fromUTF8 ("\xe2\x96\xa0 Detener") : juce::String::fromUTF8 ("\xe2\x97\x8f Grabar"));
@@ -372,7 +373,7 @@ void VoicePanel::updateButtons()
 
 void VoicePanel::timerCallback()
 {
-    playButton.setButtonText (proc.isPreviewing() ? "Pausa (Espacio)" : "Escuchar (Espacio)");
+    playButton.setPlaying (proc.isPreviewing());
     if (job != nullptr)
     {
         if (job->done.load()) { jobFinished(); return; }
@@ -616,6 +617,6 @@ void VoicePanel::resized()
     midiChip.setBounds (w - 24 - 200 - 140, oy + 6, 134, 44);
     pasteButton.setBounds (w - 24 - 200, oy + 8, 200, 40);
     stopButton.setBounds (previewArea().getRight() - 42, previewArea().getY() + 5, 34, 28);
-    playButton.setBounds (stopButton.getX() - 156, previewArea().getY() + 5, 150, 28);
+    playButton.setBounds (stopButton.getX() - 62, previewArea().getY() + 3, 56, 32);
     cancelButton.setBounds (w / 2 - 50, previewArea().getBottom() - 50, 100, 30);
 }

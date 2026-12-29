@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
+#include "Theme.h"
 #include "MelodyDetector.h"
 #include "SongPanel.h"
 
@@ -106,7 +107,8 @@ private:
     double currentBpm() const { return fixedBpm > 0 ? fixedBpm : proc.getEffectiveBpm(); }
 
     juce::TextButton recordButton { "Grabar" }, fileButton { "Elegir audio..." }, pasteButton { "Pegar en el piano roll" },
-                     closeButton { "Cerrar" }, useKeyButton { "Usar esa escala" }, octDown { "-" }, octUp { "+" }, cancelButton { "Cancelar" }, playButton { "Escuchar (Espacio)" }, stopButton;
+                     closeButton { "Cerrar" }, useKeyButton { "Usar esa escala" }, octDown { "-" }, octUp { "+" }, cancelButton { "Cancelar" }, stopButton;
+    Theme::PlayButton playButton;
     juce::ComboBox micBox, quantBox;
     juce::ToggleButton snapToggle { "Ajustar a mi escala" }, songToggle { "Es una cancion completa (separar la voz con IA)" };
     juce::Slider sensSlider;

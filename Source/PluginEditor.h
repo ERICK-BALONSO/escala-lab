@@ -148,7 +148,8 @@ private:
 
     juce::TextButton generateButton { "Generar melodias" };
     std::array<juce::TextButton, EscalaLabProcessor::numVariations> variationButtons;
-    juce::TextButton playButton { "Play (Espacio)" }, stopButton, clearButton { "Limpiar" }, saveButton { "Guardar .mid" };
+    Theme::PlayButton playButton;
+    juce::TextButton stopButton, clearButton { "Limpiar" }, saveButton { "Guardar .mid" };
     juce::TextButton likeButton { "Me gusta" }, dislikeButton { "No me gusta" };
     juce::ComboBox presetBox;
     juce::TextButton savePresetButton { "+" }, midiHelpButton { "MIDI directo a FL" }, copyButton { "Copiar para FL" };
@@ -189,6 +190,13 @@ private:
 
     PianoRoll roll;
     juce::Viewport rollViewport;
+    LoopRuler loopRuler { proc, roll };
+    // Editar las notas seleccionadas
+    juce::TextButton selectAllButton { "Seleccionar todas" }, shorterButton { "- Mas cortas" }, longerButton { "+ Mas largas" },
+                     deleteButton { "Borrar" }, undoButton { "Deshacer" }, redoButton { "Rehacer" }, fullLoopButton { "Repetir toda" };
+    juce::Label selectionLabel;
+    void updateEditButtons();
+    juce::TooltipWindow tooltips { this, 600 };
     DragZone dragZone { proc, 0, juce::String::fromUTF8 ("\xe2\x86\x97  Arrastra a FL Studio (MIDI)") };
     LayerButton layerButtons[Pattern::numLayers] { { proc, 0 }, { proc, 1 }, { proc, 2 }, { proc, 3 } };
     juce::TextButton allLayersButton { "Todas" };
@@ -207,7 +215,7 @@ private:
     SongPanel songPanel { proc };
     VoicePanel voicePanel { proc };
     juce::TextButton voiceButton { "Voz a MIDI" };
-    int lastPatternVersion = -1;
+    int lastPatternVersion = -1, lastLayersOn = -1;
     std::array<bool, 12> lastMask1 {}, lastMask2 {};
     int lastRoot = -1;
 

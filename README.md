@@ -2,6 +2,13 @@
 
 Plugin VST3 para FL Studio (y otros DAW) que te ayuda a hacer melodías sin saber teoría musical.
 
+## Nuevo en 0.16
+- **Piano roll blanco mate**, con el nombre de la nota en cada tecla (Do C4, Do# C#4...).
+- **Mover, alargar y acortar** notas de todas las capas prendidas: una, varias (arrastra un cuadro en una parte vacía, o Ctrl + clic) o todas (*Seleccionar todas* / Ctrl + A). Se jalan de las orillas, o con los botones *Mas cortas* / *Mas largas*. Flechas = mover, Shift + flechas = largo u octava, Supr = borrar.
+- **Deshacer y Rehacer** (Ctrl + Z / Ctrl + Y).
+- **Barra Repetir**: jala el inicio y el fin para escuchar solo esa parte (Shift = ajuste fino, doble clic = toda). No cambia el MIDI que exportas, y con el Play de FL suena la melodía completa.
+- **Botón ▶ / ⏸**, igual que la barra espaciadora. Las explicaciones de los botones aparecen al dejar el mouse encima.
+
 ## Nuevo en 0.15
 - **Muchísimas más melodías**: el plugin inventa los ritmos (antes elegía entre 5 por estilo), usa 12 ideas distintas para armar la melodía (riff, secuencia, cascada, pregunta y respuesta...), más formas, más progresiones de acordes, bajos y arpegios. Todo dentro de la escala que elijas.
 - **No se repite**: cada tanda evita parecerse a las anteriores.
@@ -61,8 +68,8 @@ Plugin VST3 para FL Studio (y otros DAW) que te ayuda a hacer melodías sin sabe
 - **Estilos**: Libre, Pop pegajoso, Trap/Drill, Reggaetón, R&B/Lo-fi, Arpegio, Balada, Regional/Corridos, Electrónica/Hook, Dancehall, Afrobeat, y *Sorpresa* (cada variación de un estilo distinto). Cada melodía tiene una forma de frase (AABA, ABAB...) y una dirección (sube, baja, en ola...).
 - **Generar melodías**: crea 8 variaciones de una vez (teclas 1-8 para cambiar). Puedes controlar compases, octava, cuántas notas y qué tan grandes son los saltos.
 - **Ritmo de ejemplo**: marca un ritmo en los 16 cuadros, activa "Usar mi ritmo" y las melodías lo siguen.
-- **Editar a mano**: clic = poner nota, arrastrar = mover, borde derecho = alargar, clic derecho o doble clic = borrar.
-- **Escuchar**: tecla **Enter** = play/pausa, o dale Play en FL Studio.
+- **Editar a mano**: clic = poner nota, arrastrar = mover, orillas = alargar o acortar, clic derecho o doble clic = borrar.
+- **Escuchar**: **barra espaciadora** = play/pausa, o dale Play en FL Studio.
 - **BPM**: elige el tempo, o activa "Seguir FL" para usar el de tu proyecto.
 - **Exportar MIDI**: arrastra la barra morada directo a FL Studio (al Playlist o al Channel Rack), o usa "Guardar .mid".
 

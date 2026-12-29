@@ -75,6 +75,10 @@ public:
     double getEffectiveBpm() const;          // el BPM que usa el plugin ahora mismo
     void togglePreview() { setPreviewing (! isPreviewing()); }
     void stopPreview();                      // detiene y regresa al inicio
+    // Barra de inicio a fin: repetir solo una parte al escuchar (en pasos de 1/16)
+    void setLoop (double start, double end)  { loopStart = start; loopEnd = end; }
+    void clearLoop()                         { setLoop (0.0, 0.0); }
+    bool getLoop (int lengthSteps, double& start, double& end) const;   // false = se repite toda (start y end = toda)
     void setAudition (const Pattern* p);     // escuchar otras notas sin tocar la melodía (nullptr = volver a la melodía)
 
     juce::File exportMidiToTempFile (int what = 0, bool singleTrack = false); // para arrastrar a FL Studio (0 todo, 1 melodía, 2 acordes, 3 bajo, 4 arpegio)
@@ -113,7 +117,8 @@ public:
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void renderRange (double fromSteps, double toSteps, int startSample, double samplesPerStep,
-                      const Pattern& p, juce::MidiBuffer& out);
+                      const Pattern& p, juce::MidiBuffer& out, double loopFrom, double loopTo);
+    void stopOrphanNotes (const Pattern& p, double pos, juce::MidiBuffer& out);
     void allNotesOff (juce::MidiBuffer& out, int sample);
     void parameterChanged (const juce::String&, float) override { triggerAsyncUpdate(); }
     void handleAsyncUpdate() override { refreshPlayback(); }
@@ -150,6 +155,8 @@ private:
     std::atomic<bool> previewing { false };
     bool wasPlaying = false;
     double previewPosSteps = 0.0;
+    std::atomic<double> loopStart { 0.0 }, loopEnd { 0.0 };   // fin <= inicio = toda la melodía
+    std::atomic<bool> auditioning { false };
     std::atomic<double> playheadSteps { -1.0 };
     std::atomic<double> hostBpm { 120.0 };
     std::atomic<bool> hostHasBpm { false };

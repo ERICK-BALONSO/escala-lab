@@ -318,6 +318,7 @@ void EscalaLabProcessor::setAudition (const Pattern* p)
 {
     if (p == nullptr && audition == nullptr) return;
     audition = p != nullptr ? std::make_unique<Pattern> (*p) : nullptr;
+    auditioning = audition != nullptr;
     refreshPlayback();
 }
 
@@ -381,19 +382,42 @@ void EscalaLabProcessor::allNotesOff (juce::MidiBuffer& out, int sample)
             }
 }
 
-void EscalaLabProcessor::renderRange (double from, double to, int startSample, double samplesPerStep,
-                                      const Pattern& p, juce::MidiBuffer& out)
+bool EscalaLabProcessor::getLoop (int lengthSteps, double& start, double& end) const
 {
-    const double L = (double) juce::jmax (1, p.lengthSteps);
-    double a = std::fmod (from, L);
-    if (a < 0) a += L;
+    const double L = juce::jmax (1, lengthSteps), a = loopStart.load(), b = juce::jmin (L, loopEnd.load());
+    const bool part = a >= 0.0 && b - a >= 0.5 && (a > 0.0 || b < L);
+    start = part ? a : 0.0;
+    end = part ? b : L;
+    return part;
+}
+
+// Si editas mientras suena, una nota puede cambiar de lugar antes de apagarse: aquí se apaga para que no se quede pegada.
+void EscalaLabProcessor::stopOrphanNotes (const Pattern& p, double pos, juce::MidiBuffer& out)
+{
+    for (int ch = 0; ch < Pattern::numLayers; ++ch)
+        for (int pitch = 0; pitch < 128; ++pitch)
+        {
+            auto& on = activeNotes[(size_t) ch][(size_t) pitch];
+            if (! on) continue;
+            bool found = false;
+            for (const auto& n : p.layer (ch))
+                if (n.pitch == pitch && n.start <= pos && n.start + n.length > pos) { found = true; break; }
+            if (! found) { out.addEvent (juce::MidiMessage::noteOff (ch + 1, pitch), 0); on = false; }
+        }
+}
+
+void EscalaLabProcessor::renderRange (double from, double to, int startSample, double samplesPerStep,
+                                      const Pattern& p, juce::MidiBuffer& out, double loopFrom, double loopTo)
+{
+    double a = from;
     const double span = to - from;
     double done = 0.0;
 
     while (done < span)
     {
-        const double chunk = juce::jmin (span - done, L - a);
-        const double b = a + chunk;
+        const bool wraps = loopTo - a <= span - done;   // en este tramo se llega al final y se regresa al inicio
+        const double b = wraps ? loopTo : a + (span - done);
+        const double chunk = b - a;
         const int base = startSample + (int) (done * samplesPerStep);
 
         auto toSample = [&] (double pos) { return base + (int) ((pos - a) * samplesPerStep); };
@@ -405,7 +429,7 @@ void EscalaLabProcessor::renderRange (double from, double to, int startSample, d
             auto& active = activeNotes[(size_t) ch];
             for (const auto& n : list)
             {
-                const double end = juce::jmin (n.start + n.length, L);
+                const double end = juce::jmin (n.start + n.length, loopTo);
                 if (end > a && end <= b && active[(size_t) n.pitch])
                 {
                     out.addEvent (juce::MidiMessage::noteOff (ch + 1, n.pitch), juce::jmax (startSample, toSample (end) - 1));
@@ -426,7 +450,8 @@ void EscalaLabProcessor::renderRange (double from, double to, int startSample, d
         }
 
         done += chunk;
-        a = 0.0;
+        if (! wraps) break;
+        a = loopFrom;
     }
 }
 
@@ -465,6 +490,7 @@ void EscalaLabProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 
     // Copia el patrón solo cuando cambia (así el audio no pide memoria en cada bloque).
     generated.clear();
+    bool patternChanged = false;
     bool gotPattern = audioPatternVersion == playVersion.load();
     if (! gotPattern)
     {
@@ -473,6 +499,7 @@ void EscalaLabProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         {
             audioPattern = playPattern;
             audioPatternVersion = playVersion.load();
+            patternChanged = true;
             gotPattern = true;
         }
     }
@@ -488,16 +515,25 @@ void EscalaLabProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 
     if (playing && gotPattern)
     {
-        double from;
-        if (hostDrives) from = ppq * 4.0;
+        const double L = (double) juce::jmax (1, p.lengthSteps);
+        double from, loopFrom = 0.0, loopTo = L;
+        if (hostDrives)
+        {
+            // con el Play de FL suena toda, para que siga alineada con tu proyecto
+            from = std::fmod (ppq * 4.0, L);
+            if (from < 0.0) from += L;
+        }
         else
         {
-            if (resetPreview.exchange (false)) previewPosSteps = 0.0;
-            from = previewPosSteps;
-            previewPosSteps += stepsThisBlock;
+            if (! auditioning.load()) getLoop (p.lengthSteps, loopFrom, loopTo);
+            from = resetPreview.exchange (false) ? loopFrom : previewPosSteps;
+            if (from < loopFrom || from >= loopTo) { allNotesOff (generated, 0); from = loopFrom; }
+            const double inside = std::fmod (from - loopFrom + stepsThisBlock, loopTo - loopFrom);
+            previewPosSteps = loopFrom + inside;
         }
-        renderRange (from, from + stepsThisBlock, 0, samplesPerStep, p, generated);
-        playheadSteps = std::fmod (from, (double) juce::jmax (1, p.lengthSteps));
+        if (patternChanged) stopOrphanNotes (p, from, generated);
+        renderRange (from, from + stepsThisBlock, 0, samplesPerStep, p, generated, loopFrom, loopTo);
+        playheadSteps = from;
     }
     wasPlaying = playing;
 
@@ -523,6 +559,8 @@ void EscalaLabProcessor::getStateInformation (juce::MemoryBlock& destData)
     for (bool b : getRhythm()) r << (b ? "1" : "0");
     extra->setAttribute ("rhythm", r);
     extra->setAttribute ("selected", selected.load());
+    extra->setAttribute ("loopStart", loopStart.load());
+    extra->setAttribute ("loopEnd", loopEnd.load());
 
     const juce::SpinLock::ScopedLockType sl (lock);
     for (int v = 0; v < numVariations; ++v)
@@ -590,6 +628,7 @@ void EscalaLabProcessor::setStateInformation (const void* data, int sizeInBytes)
         history.assign (1, {});   // el historial empieza en lo que se acaba de abrir
         historyPos = 0;
         ratings.fill (0);
+        setLoop (extra->getDoubleAttribute ("loopStart"), extra->getDoubleAttribute ("loopEnd"));
         selected = juce::jlimit (0, numVariations - 1, extra->getIntAttribute ("selected"));
         xml->removeChildElement (extra, true);
     }

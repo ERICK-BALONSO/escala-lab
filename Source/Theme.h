@@ -13,21 +13,40 @@ namespace Theme
     inline const juce::Colour neon       { 0xff3cff6a };   // verde principal
     inline const juce::Colour neonDark   { 0xff17a83a };
 
-    inline const juce::Colour rollBg     { 0xff070908 };
-    inline const juce::Colour rowOut     { 0xff070908 };
-    inline const juce::Colour rowScale1  { 0xff0e1a2a };
-    inline const juce::Colour rowScale2  { 0xff241a10 };
-    inline const juce::Colour rowBoth    { 0xff0d2216 };
-    inline const juce::Colour rowRoot    { 0xff1e1736 };
+    // Piano roll blanco mate: colores planos, sin brillos
+    inline const juce::Colour rollBg     { 0xfff6f6f3 };
+    inline const juce::Colour rowOut     { 0xffe7e7e3 };   // fuera de la escala: gris
+    inline const juce::Colour rowScale1  { 0xfffafaf8 };
+    inline const juce::Colour rowScale2  { 0xfffdf0e0 };
+    inline const juce::Colour rowBoth    { 0xffe8f6ea };
+    inline const juce::Colour rowRoot    { 0xffebe4fb };
+    inline const juce::Colour rollText   { 0xff23272a };
+    inline const juce::Colour keyWhite   { 0xffffffff };
+    inline const juce::Colour keyBlack   { 0xff33383b };
+    inline const juce::Colour rollScale1 { 0xff2f7fd6 };
+    inline const juce::Colour rollScale2 { 0xffe08a2e };
+    inline const juce::Colour rollBoth   { 0xff2fa653 };
+    inline const juce::Colour rollRoot   { 0xff7a56d8 };
+    inline const juce::Colour rollNoteOut{ 0xffdc3f5f };
+    inline const juce::Colour rollPlayhead { 0xffd81e3a };
+    inline const juce::Colour rollShade  { 0x8c8b908d };   // lo que no se repite
+    inline const juce::Colour rulerBg    { 0xffd5d8d4 };
+    inline const juce::Colour loop       { 0xff4fd873 };
+    inline const juce::Colour loopHandle { 0xff128a36 };
+    inline juce::Colour rollLayer (int i)
+    {
+        static const juce::Colour c[] = { juce::Colour (0xff1789a6), juce::Colour (0xff2fa653), juce::Colour (0xffe08a2e), juce::Colour (0xffd23fa6) };
+        return c[juce::jlimit (0, 3, i)];
+    }
 
     inline const juce::Colour accent1    { 0xff4aa8ff };
     inline const juce::Colour accent2    { 0xffffa451 };
     inline const juce::Colour accentBoth { 0xff3cff6a };
     inline const juce::Colour accentRoot { 0xffa98bff };
 
-    inline const juce::Colour gridLine   { 0xff101412 };
-    inline const juce::Colour beatLine   { 0xff1a201d };
-    inline const juce::Colour barLine    { 0xff3a4a42 };
+    inline const juce::Colour gridLine   { 0xffdcdcd8 };
+    inline const juce::Colour beatLine   { 0xffbfc2be };
+    inline const juce::Colour barLine    { 0xff7c827e };
 
     inline const juce::Colour note       { 0xff6ee7f0 };
     inline const juce::Colour noteRoot   { 0xffa98bff };
@@ -144,6 +163,33 @@ namespace Theme
             g.drawRoundedRectangle (r.expanded (1.5f), radius + 1.5f, 2.0f);
         }
     }
+
+    // Botón de reproducir: triángulo cuando está quieto, dos rayas verticales mientras suena.
+    class PlayButton : public juce::TextButton
+    {
+    public:
+        PlayButton() { setTitle ("Reproducir o pausar"); }
+        void setPlaying (bool p) { if (p != playing) { playing = p; repaint(); } }
+        bool isPlaying() const { return playing; }
+        void paintButton (juce::Graphics& g, bool over, bool down) override
+        {
+            auto r = getLocalBounds().toFloat().reduced (3.0f);
+            drawPill (g, r, juce::jmin (r.getHeight() * 0.42f, 14.0f), playing, over, down, findColour (buttonOnColourId));
+            const float s = r.getHeight() * 0.46f;
+            const auto box = juce::Rectangle<float> (s, s).withCentre (r.getCentre());
+            juce::Path icon;
+            if (playing)
+            {
+                icon.addRoundedRectangle (box.getX(), box.getY(), s * 0.32f, s, 1.5f);
+                icon.addRoundedRectangle (box.getRight() - s * 0.32f, box.getY(), s * 0.32f, s, 1.5f);
+            }
+            else icon.addTriangle (box.getX() + s * 0.08f, box.getY(), box.getX() + s * 0.08f, box.getBottom(), box.getRight() + s * 0.08f, box.getCentreY());
+            g.setColour (playing ? juce::Colours::black : neon);
+            g.fillPath (icon);
+        }
+    private:
+        bool playing = false;
+    };
 
     class GlassLookAndFeel : public juce::LookAndFeel_V4
     {
