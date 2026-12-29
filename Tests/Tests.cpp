@@ -82,6 +82,148 @@ int main (int argc, char** argv)
         std::cout << "     ejemplo: " << p.getPattern().description << "\n";
     }
 
+    // Variedad: ritmos distintos, tandas que no se parecen y todo en la escala aunque se junten escalas
+    {
+        auto set = [&] (const char* id, float v) { p.setParamValue (id, v); };
+        bool inside = true, ends = true, inRoll = true, ordered = true;
+        float mostAlike = 0.0f;
+        set ("density", 0.5f); set ("chords", 0.0f); set ("scale2", 0.0f);
+        std::set<juce::String> whole; int made = 0;
+        for (int st : { (int) Styles::Reggaeton, (int) Styles::Dancehall, (int) Styles::Afrobeat, (int) Styles::Trap })
+        {
+            set ("style", (float) st);
+            std::set<juce::String> rhythms;
+            for (int g = 0; g < 40; ++g)
+            {
+                p.generateVariations();
+                std::vector<Pattern> batch;
+                for (int v = 0; v < 8; ++v)
+                {
+                    p.selectVariation (v);
+                    batch.push_back (p.getPattern());
+                    juce::String rh, all;
+                    for (auto& n : batch.back().notes) { if (n.start < 16) rh << (int) (n.start * 4) << ","; all << n.pitch << ":" << n.start << ","; }
+                    rhythms.insert (rh); whole.insert (all); ++made;
+                    for (int o = 0; o < v; ++o) mostAlike = juce::jmax (mostAlike, MelodyGenerator::similarity (batch[(size_t) o].notes, batch.back().notes));
+                }
+            }
+            std::cout << "     " << Styles::names()[st] << ": " << rhythms.size() << " ritmos distintos en 320 melodias\n";
+            check (rhythms.size() > 130, "muchos ritmos distintos por estilo");
+        }
+        std::cout << "     sin repetir: " << whole.size() << "/" << made << ", lo mas parecido en una tanda: " << mostAlike << "\n";
+        check ((int) whole.size() == made && mostAlike < 0.75f, "ninguna melodia repetida y las 8 de cada tanda son distintas");
+
+        const float before[] = { p.params.getRawParameterValue ("octave")->load() };
+        using R = MelodyGenerator::Remix;
+        auto look = [&]
+        {
+            const auto mask = p.getCombinedMask();
+            for (int v = 0; v < 8; ++v)
+            {
+                p.selectVariation (v);
+                const auto pat = p.getPattern();
+                for (int l = 0; l < 4; ++l)
+                    for (auto& n : pat.layer (l)) inside &= mask[(size_t) (n.pitch % 12)] && n.start >= 0.0 && n.length > 0.0 && n.start + n.length <= pat.lengthSteps + 0.001;
+                for (size_t i = 0; i < pat.notes.size(); ++i)
+                {
+                    inRoll &= pat.notes[i].pitch >= 36 && pat.notes[i].pitch <= 96;
+                    if (i > 0) ordered &= pat.notes[i].start > pat.notes[i - 1].start - 0.001;
+                }
+                ends &= ! pat.notes.empty() && pat.notes.back().pitch % 12 == p.getRoot();
+            }
+        };
+        juce::Random tr (5);
+        const double t0 = juce::Time::getMillisecondCounterHiRes();
+        int batches = 0;
+        for (int k = 0; k < 500; ++k)
+        {
+            set ("root", (float) tr.nextInt (12)); set ("scale1", (float) tr.nextInt (15)); set ("scale2", (float) tr.nextInt (16));
+            set ("style", (float) tr.nextInt (Styles::numStyles + 1)); set ("bars", (float) tr.nextInt (4)); set ("octave", (float) (2 + tr.nextInt (5)));
+            set ("density", tr.nextFloat()); set ("jumps", tr.nextFloat()); set ("chords", (float) (k % 2));
+            p.generateVariations(); look();
+            p.selectVariation (tr.nextInt (8));
+            p.remixSelected (k % 3 == 0 ? R::Variar : (k % 3 == 1 ? R::Ritmo : R::Notas)); look();
+            batches += 2;
+        }
+        std::cout << "     " << (juce::Time::getMillisecondCounterHiRes() - t0) / batches << " ms por tanda de 8\n";
+        check (inside, "generar y variar: todas las capas en la escala (tambien con 2 escalas) y dentro del patron");
+        check (ends, "generar y variar: siempre termina en la tonica");
+        check (inRoll && ordered, "generar y variar: cabe en el piano roll y va en orden");
+
+        // Variar, otro ritmo, otras notas y regresar
+        set ("root", 9.0f); set ("scale1", 1.0f); set ("scale2", 0.0f); set ("bars", 2.0f); set ("octave", before[0]);
+        set ("density", 0.5f); set ("jumps", 0.3f); set ("chords", 0.0f); set ("style", (float) Styles::Reggaeton);
+        p.generateVariations();
+        p.selectVariation (3);
+        const auto src = p.getPattern();
+        auto same = [] (const Pattern& a, const Pattern& b) { return MelodyGenerator::similarity (a.notes, b.notes) > 0.999f && a.notes.size() == b.notes.size(); };
+        p.remixSelected (R::Notas);
+        bool rhythmKept = true, allNew = true;
+        for (int v = 1; v < 8; ++v)
+        {
+            p.selectVariation (v);
+            const auto q = p.getPattern();
+            rhythmKept &= q.notes.size() == src.notes.size();
+            for (size_t i = 0; rhythmKept && i < q.notes.size(); ++i) rhythmKept &= std::abs (q.notes[i].start - src.notes[i].start) < 0.001;
+            allNew &= ! same (q, src);
+        }
+        check (rhythmKept && allNew, "'Otras notas' deja el ritmo y cambia la melodia");
+        p.selectVariation (0);
+        check (same (p.getPattern(), src), "la original queda en la 1");
+        p.goBack();
+        check (p.getSelectedVariation() == 3 && same (p.getPattern(), src) && p.canGoForward(), "regresar trae las 8 de antes y la que estabas viendo");
+        auto edited = src; edited.notes.front().pitch += 12;
+        p.setPattern (edited);
+        p.remixSelected (R::Variar);
+        allNew = true;
+        for (int v = 1; v < 8; ++v) { p.selectVariation (v); allNew &= ! same (p.getPattern(), edited); }
+        check (allNew && ! p.canGoForward(), "'Variar esta' hace 7 distintas");
+        p.goBack();
+        check (p.getPattern().notes.front().pitch == edited.notes.front().pitch, "regresar conserva lo que editaste a mano");
+        p.remixSelected (R::Ritmo);
+        allNew = true;
+        for (int v = 1; v < 8; ++v)
+        {
+            p.selectVariation (v);
+            const auto q = p.getPattern();
+            bool sameRhythm = q.notes.size() == src.notes.size();
+            for (size_t i = 0; sameRhythm && i < q.notes.size(); ++i) sameRhythm &= std::abs (q.notes[i].start - src.notes[i].start) < 0.001;
+            allNew &= ! sameRhythm;
+        }
+        check (allNew, "'Otro ritmo' cambia el ritmo");
+        for (int k = 0; k < 60; ++k) p.generateVariations();
+        int backs = 0; while (p.canGoBack()) { p.goBack(); ++backs; }
+        check (backs == 39, "el historial guarda 40 tandas");
+        // proyecto guardado: se puede variar sin perder los acordes
+        set ("chords", 1.0f); p.generateVariations();
+        juce::MemoryBlock st; p.getStateInformation (st);
+        EscalaLabProcessor q; q.setStateInformation (st.getData(), (int) st.getSize());
+        const auto chordsBefore = q.getPattern().chords.size();
+        q.remixSelected (R::Variar);
+        check (q.canGoBack() && chordsBefore > 0 && q.getPattern().chords.size() == chordsBefore, "variar un proyecto guardado conserva sus acordes");
+        set ("chords", 0.0f); set ("root", 0.0f);
+    }
+
+    // Captura de pantalla (opcional): MONOBOY_SHOT=archivo.png|ancho|alto
+    if (auto* shot = std::getenv ("MONOBOY_SHOT"))
+    {
+        const auto a = juce::StringArray::fromTokens (shot, "|", "");
+        EscalaLabProcessor q; q.splashShown = true;
+        q.loadPreset (q.getPresetNames()[0]);
+        q.setParamValue ("bars", 2.0f);
+        q.generateVariations();
+        if (a[3].isNotEmpty()) q.remixSelected (MelodyGenerator::Remix::Variar);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (q.createEditor());
+        ed->setSize (a[1].getIntValue(), a[2].getIntValue());
+        ed->setVisible (true);
+        juce::Timer::callAfterDelay (500, [] { juce::MessageManager::getInstance()->stopDispatchLoop(); });
+        juce::MessageManager::getInstance()->runDispatchLoop();
+        const auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
+        juce::File out (a[0]); out.deleteFile();
+        juce::FileOutputStream os (out); juce::PNGImageFormat().writeImageToStream (img, os);
+        return 0;
+    }
+
     // Dos escalas combinadas
     p.params.getParameter ("root")->setValueNotifyingHost (0.0f);
     p.params.getParameter ("scale1")->setValueNotifyingHost (p.params.getParameter ("scale1")->convertTo0to1 (5.0f)); // penta menor

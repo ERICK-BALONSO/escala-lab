@@ -53,6 +53,11 @@ public:
     std::array<bool, 12> getCombinedMask() const;
 
     void generateVariations();               // crea 8 melodías nuevas
+    void remixSelected (MelodyGenerator::Remix what);  // 7 melodías a partir de la elegida (la original queda en el 1)
+    bool canGoBack() const    { return historyPos > 0; }
+    bool canGoForward() const { return historyPos + 1 < (int) history.size(); }
+    void goBack()    { if (canGoBack())    openBatch (historyPos - 1); }   // regresa a las 8 melodías de antes
+    void goForward() { if (canGoForward()) openBatch (historyPos + 1); }
     void selectVariation (int i);
     int getSelectedVariation() const { return selected.load(); }
 
@@ -120,6 +125,16 @@ private:
     int audioPatternVersion = 0;
     juce::MidiBuffer generated;
     std::array<int, 8> ratings {};
+    // Historial: cada vez que generas se guardan las 8 de antes, para poder regresar (solo hilo de la interfaz)
+    struct Batch { std::array<Pattern, 8> patterns; std::array<int, 8> ratings {}; int selected = 0; };
+    std::vector<Batch> history;
+    int historyPos = -1;
+    static constexpr int maxHistory = 40;
+    GeneratorSettings getGeneratorSettings() const;
+    void saveCurrentBatch();
+    void showBatch (const Batch&);
+    void addBatch (Batch);
+    void openBatch (int index);
     std::vector<int> likedStyles, dislikedStyles;
     std::vector<std::array<bool, 16>> likedRhythms;
 

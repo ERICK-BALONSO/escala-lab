@@ -59,7 +59,17 @@ struct GeneratorSettings
 class MelodyGenerator
 {
 public:
-    static Pattern generate (const GeneratorSettings& s, juce::int64 seed);
+    // Crea una melodía nueva. avoid = melodías que ya salieron: busca una que no se les parezca.
+    static Pattern generate (const GeneratorSettings& s, juce::int64 seed, const std::vector<const std::vector<MelodyNote>*>& avoid = {});
+
+    // Parte de una melodía que ya existe: la varía, le cambia el ritmo o le cambia las notas (siempre en la escala).
+    // Los acordes, el bajo y el arpegio se quedan igual. amount: 0 = casi igual, 1 = muy distinta (solo para Variar).
+    enum class Remix { Variar, Ritmo, Notas };
+    static Pattern remix (const Pattern& source, const GeneratorSettings& s, Remix what, float amount, juce::int64 seed,
+                          const std::vector<const std::vector<MelodyNote>*>& avoid = {});
+
+    // 0 = nada que ver, 1 = la misma melodía (aunque empiece en otra nota).
+    static float similarity (const std::vector<MelodyNote>& a, const std::vector<MelodyNote>& b);
 
     // Convierte el patrón en un archivo MIDI (960 ticks por negra).
     // what: 0 = todo, 1 = solo melodía, 2 = solo acordes, 3 = solo bajo, 4 = solo arpegio
@@ -71,5 +81,5 @@ public:
     // Swing (0..1) y humanizar (0..1): devuelve una copia con tiempos/fuerza ajustados.
     static Pattern applyFeel (const Pattern& p, float swing, float humanize);
 
-    static void addChords (Pattern& p, const GeneratorSettings& s, juce::Random& r);
+    static void addChords (Pattern& p, const GeneratorSettings& s, juce::Random& r, const std::vector<int>& progression = {});
 };

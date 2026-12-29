@@ -2,6 +2,12 @@
 
 Plugin VST3 para FL Studio (y otros DAW) que te ayuda a hacer melodías sin saber teoría musical.
 
+## Nuevo en 0.15
+- **Muchísimas más melodías**: el plugin inventa los ritmos (antes elegía entre 5 por estilo), usa 12 ideas distintas para armar la melodía (riff, secuencia, cascada, pregunta y respuesta...), más formas, más progresiones de acordes, bajos y arpegios. Todo dentro de la escala que elijas.
+- **No se repite**: cada tanda evita parecerse a las anteriores.
+- **Variar esta / Otro ritmo / Otras notas**: 7 melodías nuevas a partir de la que estás viendo. La original queda en la 1.
+- **◀ ▶**: regresa a las melodías de antes (guarda las últimas 40 tandas mientras el plugin esté abierto).
+
 ## Nuevo en 0.14
 - **Arrastrar a FL**: mientras arrastras un MIDI, la ventana de MonoBoy-Lab se hace chiquita para dejar a la vista el Channel Rack y el Piano roll. Al soltar regresa a su tamaño. El MIDI va en una sola pista.
 - Los avisos ya no son ventanas aparte que podían quedarse detrás de FL y bloquear el plugin.

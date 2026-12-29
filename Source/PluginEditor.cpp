@@ -399,10 +399,20 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     allLayersButton.setTooltip ("Escuchar todas las capas juntas");
     allLayersButton.onClick = [this] { for (int i = 0; i < Pattern::numLayers; ++i) proc.setLayerOn (i, true); repaint(); };
     addAndMakeVisible (allLayersButton);
-    layersHint.setText ("clic = prender/apagar  |  clic derecho = solo esa  |  arrastra una capa = su MIDI", juce::dontSendNotification);
-    layersHint.setColour (juce::Label::textColourId, Theme::textDim);
-    layersHint.setFont (juce::FontOptions (11.5f));
-    addAndMakeVisible (layersHint);
+    // ---- Melodías a partir de la elegida, e historial ----
+    remixButton.setTooltip ("7 versiones de la melodia que estas viendo: de la 2 (parecida) a la 8 (muy distinta). La original queda en la 1.");
+    newRhythmButton.setTooltip ("Deja las notas y cambia el ritmo de la melodia que estas viendo. La original queda en la 1.");
+    newNotesButton.setTooltip ("Deja el ritmo y cambia las notas de la melodia que estas viendo. La original queda en la 1.");
+    remixButton.onClick     = [this] { proc.remixSelected (MelodyGenerator::Remix::Variar); };
+    newRhythmButton.onClick = [this] { proc.remixSelected (MelodyGenerator::Remix::Ritmo); };
+    newNotesButton.onClick  = [this] { proc.remixSelected (MelodyGenerator::Remix::Notas); };
+    backButton.setButtonText (juce::String::fromUTF8 ("\xe2\x97\x80"));
+    forwardButton.setButtonText (juce::String::fromUTF8 ("\xe2\x96\xb6"));
+    backButton.setTooltip ("Regresar a las 8 melodias de antes");
+    forwardButton.setTooltip ("Volver a las 8 melodias siguientes");
+    backButton.onClick    = [this] { proc.goBack(); };
+    forwardButton.onClick = [this] { proc.goForward(); };
+    for (auto* btn : { &remixButton, &newRhythmButton, &newNotesButton, &backButton, &forwardButton }) addAndMakeVisible (btn);
     midiHelpButton.setTooltip ("Como mandar las notas directo a otro instrumento de FL, sin arrastrar");
     midiHelpButton.onClick = [this] { showMidiHelp(); };
     addAndMakeVisible (midiHelpButton);
@@ -672,7 +682,12 @@ void EscalaLabEditor::resized()
     int lx = 70;
     for (auto& b : layerButtons) { b.setBounds (lx, 288, 118, 30); lx += 122; }
     allLayersButton.setBounds (lx + 4, 290, 64, 26);
-    layersHint.setBounds (lx + 78, 290, w - lx - 90, 26);
+    int rx = w - 14;
+    for (auto [btn, bw] : std::initializer_list<std::pair<juce::TextButton*, int>> { { &forwardButton, 34 }, { &backButton, 34 }, { &newNotesButton, 104 }, { &newRhythmButton, 96 }, { &remixButton, 100 } })
+    {
+        btn->setBounds (rx - bw, 288, bw, 30);
+        rx -= bw + 5;
+    }
     rollViewport.setBounds (12, 322, w - 24, h - 328 - bottom);
     roll.setSize (rollViewport.getMaximumVisibleWidth(), roll.getTotalHeight());
 
@@ -885,6 +900,10 @@ void EscalaLabEditor::updateVariationButtons()
 {
     for (int i = 0; i < EscalaLabProcessor::numVariations; ++i)
         variationButtons[(size_t) i].setToggleState (i == proc.getSelectedVariation(), juce::dontSendNotification);
+    const bool hasMelody = ! proc.getPattern().notes.empty();
+    for (auto* b : { &remixButton, &newRhythmButton, &newNotesButton }) b->setEnabled (hasMelody);
+    backButton.setEnabled (proc.canGoBack());
+    forwardButton.setEnabled (proc.canGoForward());
 }
 
 void EscalaLabEditor::timerCallback()
