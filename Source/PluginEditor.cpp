@@ -289,8 +289,8 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     playWithHostToggle.setTooltip ("Encendido: la melodia suena (y manda MIDI) cuando le das Play en FL. Apagado: solo suena con la barra espaciadora.");
     addAndMakeVisible (playWithHostToggle);
     stopButton.setButtonText (juce::String::fromUTF8 ("\xe2\x96\xa0"));
-    stopButton.setTooltip ("Detener y regresar al inicio");
-    stopButton.onClick = [this] { proc.stopPreview(); };
+    stopButton.setTooltip ("Detener y quitar el lugar que marcaste en la linea de tiempo");
+    stopButton.onClick = [this] { proc.stopPreview(); roll.repaint(); loopRuler.repaint(); };
     clearButton.onClick = [this] { roll.clearMelody(); };
     saveButton.onClick = [this] { saveMidi(); };
     for (auto* b : std::initializer_list<juce::TextButton*> { &playButton, &stopButton, &clearButton, &saveButton }) addAndMakeVisible (b);
@@ -324,7 +324,7 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     rollViewport.setViewedComponent (&roll, false);
     rollViewport.setScrollBarsShown (true, false);
     addAndMakeVisible (rollViewport);
-    loopRuler.setTooltip ("Jala las orillas verdes para escuchar y repetir solo esa parte. Doble clic: repetir toda.");
+    loopRuler.setTooltip ("Repetir: jala las orillas verdes para escuchar solo esa parte (doble clic = toda). Tiempo: clic para que Play empiece ahi, o arrastra para marcar una parte.");
     loopRuler.onChange = [this] { updateEditButtons(); };
     addAndMakeVisible (loopRuler);
 
@@ -335,6 +335,10 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     undoButton.setTooltip ("Regresa el ultimo cambio (Ctrl + Z)");
     redoButton.setTooltip ("Vuelve a hacer el cambio (Ctrl + Y)");
     fullLoopButton.setTooltip ("Quita la parte marcada y repite toda la melodia");
+    copyNotesButton.setTooltip ("Copia las notas seleccionadas (Ctrl + C)");
+    pasteNotesButton.setTooltip ("Pega las notas despues de las que copiaste y las deja seleccionadas para moverlas (Ctrl + V)");
+    copyNotesButton.onClick  = [this] { roll.copySelected(); };
+    pasteNotesButton.onClick = [this] { roll.paste(); };
     selectAllButton.onClick = [this] { if (roll.getNumSelected() > 0) roll.deselect(); else roll.selectAll(); };
     shorterButton.onClick   = [this] { roll.changeLength (-1.0); };
     longerButton.onClick    = [this] { roll.changeLength (1.0); };
@@ -342,7 +346,7 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     undoButton.onClick      = [this] { roll.undo(); };
     redoButton.onClick      = [this] { roll.redo(); };
     fullLoopButton.onClick  = [this] { proc.clearLoop(); loopRuler.repaint(); roll.repaint(); updateEditButtons(); };
-    for (auto* b : { &selectAllButton, &shorterButton, &longerButton, &deleteButton, &undoButton, &redoButton }) addAndMakeVisible (b);
+    for (auto* b : { &selectAllButton, &shorterButton, &longerButton, &copyNotesButton, &pasteNotesButton, &deleteButton, &undoButton, &redoButton }) addAndMakeVisible (b);
     addChildComponent (fullLoopButton);
     styleLabel (selectionLabel, "", 12.0f);
     selectionLabel.setMinimumHorizontalScale (0.8f);
@@ -713,16 +717,16 @@ void EscalaLabEditor::resized()
         rx -= bw + 5;
     }
     int ex = 12;
-    for (auto [btn, bw] : std::initializer_list<std::pair<juce::TextButton*, int>> { { &selectAllButton, 142 }, { &shorterButton, 104 }, { &longerButton, 104 }, { &deleteButton, 70 }, { &undoButton, 84 }, { &redoButton, 78 } })
+    for (auto [btn, bw] : std::initializer_list<std::pair<juce::TextButton*, int>> { { &selectAllButton, 142 }, { &shorterButton, 104 }, { &longerButton, 104 }, { &copyNotesButton, 70 }, { &pasteNotesButton, 66 }, { &deleteButton, 70 }, { &undoButton, 84 }, { &redoButton, 78 } })
     {
         btn->setBounds (ex, 320, bw, 28);
         ex += bw + 3;
     }
     fullLoopButton.setBounds (w - 14 - 110, 320, 110, 28);
     selectionLabel.setBounds (ex + 6, 320, w - 14 - 116 - ex - 6, 28);
-    rollViewport.setBounds (12, 376, w - 24, h - 382 - bottom);
+    rollViewport.setBounds (12, 393, w - 24, h - 399 - bottom);
     roll.setSize (rollViewport.getMaximumVisibleWidth(), roll.getTotalHeight());
-    loopRuler.setBounds (12, 351, roll.getWidth(), 25);
+    loopRuler.setBounds (12, 351, roll.getWidth(), 42);
 
     // ---- Abajo ----
     const int by = h - bottom + 8;
@@ -745,10 +749,11 @@ void EscalaLabEditor::updateEditButtons()
     const int n = roll.getNumSelected();
     selectAllButton.setButtonText (n > 0 ? "Quitar seleccion" : "Seleccionar todas");
     selectAllButton.setEnabled (n > 0 || roll.hasNotes());
-    for (auto* b : { &shorterButton, &longerButton, &deleteButton }) b->setEnabled (n > 0);
+    for (auto* b : { &shorterButton, &longerButton, &deleteButton, &copyNotesButton }) b->setEnabled (n > 0);
+    pasteNotesButton.setEnabled (roll.canPaste());
     undoButton.setEnabled (roll.canUndo());
     redoButton.setEnabled (roll.canRedo());
-    selectionLabel.setText (n == 0 ? juce::String ("Selecciona notas para moverlas juntas")
+    selectionLabel.setText (n == 0 ? juce::String ("Arrastra un cuadro para elegir varias")
                                    : n == 1 ? juce::String ("1 nota: arrastrala o usa las flechas")
                                             : juce::String (n) + " notas: arrastra una y se mueven todas", juce::dontSendNotification);
     double a, b;
@@ -995,6 +1000,7 @@ void EscalaLabEditor::timerCallback()
         roll.repaint();
     }
 
+    if (proc.getPlayheadSteps() != roll.getPlayhead()) loopRuler.repaint();
     roll.setPlayhead (proc.getPlayheadSteps());
     {
         const auto d = proc.getPattern().description;

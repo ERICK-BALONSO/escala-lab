@@ -305,9 +305,39 @@ int main (int argc, char** argv)
         gesture (roll, at (5.5, 72), at (5.5, 72), juce::ModifierKeys (juce::ModifierKeys::rightButtonModifier));
         check (q.getPattern().notes.size() == 3, "piano roll: clic derecho borra");
 
+        // La nota nueva copia el tamaño de la última tocada
+        {
+            q.setPattern (base); roll.refreshFromProcessor();
+            gesture (roll, at (17, 67), at (17, 67), left);             // tocar la nota de 4 pasos
+            gesture (roll, at (30.5, 70), at (30.5, 70), left);         // y poner otra, con un solo clic
+            check (q.getPattern().notes.size() == 4 && note (3).start == 30 && note (3).length == 4, "piano roll: la nota nueva sale del tamano de la ultima tocada");
+            gesture (roll, at (33.9, 70), at (36.9, 70), left);
+            gesture (roll, at (40.5, 70), at (40.5, 70), left);
+            check (note (4).length == 7, "piano roll: tambien si la acabas de alargar");
+        }
+        // Copiar y pegar
+        {
+            q.setPattern (base); roll.refreshFromProcessor();
+            gesture (roll, at (12, 70), at (0.5, 59), left);
+            check (roll.getNumSelected() == 2, "copiar: dos notas elegidas");
+            roll.copySelected();
+            roll.paste();
+            check (q.getPattern().notes.size() == 5 && note (3).start == 12 && note (4).start == 20 && note (4).pitch == 64 && roll.getNumSelected() == 2, "pegar: caen a ritmo despues de lo copiado y quedan seleccionadas");
+            gesture (roll, at (13, 60), at (15, 62), left);
+            gesture (roll, at (15, 62), at (16, 62), left);
+            check (note (3).start == 15 && note (4).start == 23 && note (4).pitch == 66 && note (0).start == 0 && roll.getNumSelected() == 2, "pegar: se mueven juntas las veces que quieras");
+            gesture (roll, at (50, 80), at (50, 80), left);
+            check (roll.getNumSelected() == 0 && q.getPattern().notes.size() == 5, "un clic en vacio suelta la seleccion y no agrega nada");
+            q.setPattern (base); roll.refreshFromProcessor();
+            roll.selectAll(); roll.nudge (100, 0); roll.copySelected(); roll.paste();
+            check (q.getPattern().lengthSteps == 96 && q.getPattern().bass.size() == 2, "pegar al final alarga la melodia");
+            roll.undo();
+            check (q.getPattern().lengthSteps == 64 && q.getPattern().bass.size() == 1, "deshacer el pegado regresa el largo");
+        }
+
         // Barra de inicio a fin
         LoopRuler ruler (q, roll);
-        ruler.setSize (roll.getWidth(), 25);
+        ruler.setSize (roll.getWidth(), 42);
         double a, b;
         check (! q.getLoop (64, a, b) && a == 0 && b == 64, "barra de repetir: al inicio repite toda");
         gesture (ruler, { roll.xForStep (64) - 2, 10 }, { roll.xForStep (32) - 2, 10 }, left);
@@ -338,6 +368,19 @@ int main (int argc, char** argv)
         run (43 * 8 * 2);   // 8 s: 4 vueltas de 2 s
         std::cout << "     vueltas: " << on << ", notas distintas: " << heard.size() << ", de " << lo << " a " << hi << "\n";
         check (heard == std::set<int> { 67 } && on >= 4 && on <= 5 && lo >= 16 && hi < 32, "repetir solo una parte: suena solo lo marcado, en vuelta");
+        // pausar y volver a dar Play empieza otra vez en lo marcado
+        run (30); q.setPreviewing (false); run (2); q.setPreviewing (true); run (1);
+        check (q.getPlayheadSteps() == 16, "pausa y Play regresa al principio de lo marcado");
+        // línea de tiempo: un clic dentro cambia de dónde empieza; un clic fuera quita la parte marcada
+        auto clickTime = [&] (double step) { gesture (ruler, { roll.xForStep (step), 30 }, { roll.xForStep (step), 30 }, left); };
+        clickTime (24.3); run (1);
+        check (q.getPlayheadSteps() == 24 && q.getLoop (64, a, b), "linea de tiempo: brinca a donde das clic");
+        run (20); q.setPreviewing (false); run (1); q.setPreviewing (true); run (1);
+        check (q.getPlayheadSteps() == 24, "linea de tiempo: Play vuelve a ese lugar");
+        clickTime (48); run (1);
+        check (q.getPlayheadSteps() == 48 && ! q.getLoop (64, a, b), "linea de tiempo: clic fuera de la parte marcada");
+        gesture (ruler, { roll.xForStep (16), 30 }, { roll.xForStep (32), 30 }, left);
+        check (q.getLoop (64, a, b) && a == 16 && b == 32 && q.getStartStep (64) == 16, "linea de tiempo: arrastrar marca la parte que se repite");
         // editar mientras suena no deja notas pegadas
         for (int i = 0; i < 40; ++i) { roll.refreshFromProcessor(); roll.selectAll(); roll.nudge (i % 2 ? -3 : 3, i % 2 ? -1 : 1); run (7); if (i == 20) q.setLoop (0, 4); }
         q.setPreviewing (false);

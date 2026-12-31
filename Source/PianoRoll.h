@@ -23,6 +23,7 @@ public:
     int yForPitch (int pitch) const { return (EscalaLabProcessor::highestNote - pitch) * rowHeight; }
     float xForStep (double step) const { return (float) (keyWidth + step * stepWidth()); }
     double stepForX (double x) const { return (x - keyWidth) / stepWidth(); }
+    double getPlayhead() const { return playhead; }
     int getLengthSteps() const { return pattern.lengthSteps; }
     void refreshFromProcessor();
     void setPlayhead (double steps) { if (steps != playhead) { playhead = steps; repaint(); } }
@@ -37,6 +38,10 @@ public:
     void changeLength (double steps);
     void deleteSelected();
     void clearMelody();
+    void copySelected();
+    void cutSelected();
+    void paste();
+    bool canPaste() const { return ! clipboard.empty(); }
     void undo();
     void redo();
     bool canUndo() const { return ! undoStack.empty(); }
@@ -72,6 +77,10 @@ private:
     double playhead = -1.0;
     std::vector<Ref> selection;
     std::vector<Pattern> undoStack, redoStack;
+    double lastLength = 2.0;      // tamaño de la última nota que tocaste
+    struct Copied { int layer; MelodyNote note; };
+    std::vector<Copied> clipboard;
+    double clipStart = 0.0, clipSpan = 4.0, pasteAt = 0.0;
 
     // Fondo (filas, teclado y rejilla) guardado como imagen: solo se redibuja si algo cambia.
     void renderBackground (juce::Graphics& g);
@@ -89,7 +98,7 @@ private:
     bool dragged = false, hadSelection = false, justAdded = false;
 };
 
-// La barra de arriba del piano roll: marca de dónde a dónde se repite al escuchar.
+// Arriba del piano roll: la barra que marca qué parte se repite y, debajo, la línea de tiempo por donde corre la música.
 class LoopRuler : public juce::Component, public juce::SettableTooltipClient
 {
 public:
@@ -97,13 +106,16 @@ public:
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     std::function<void()> onChange;
 
 private:
-    enum class Grab { none, start, end, move, create };
-    Grab grabAt (int x) const;
+    enum class Grab { none, start, end, move, create, time };
+    static constexpr int loopLane = 20;
+    Grab grabAt (juce::Point<int> pos) const;
+    void changed();
     double snapped (double step, const juce::MouseEvent& e) const;
     void apply (double a, double b);
     EscalaLabProcessor& proc;

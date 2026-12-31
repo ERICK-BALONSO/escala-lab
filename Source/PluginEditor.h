@@ -193,7 +193,7 @@ private:
     LoopRuler loopRuler { proc, roll };
     // Editar las notas seleccionadas
     juce::TextButton selectAllButton { "Seleccionar todas" }, shorterButton { "- Mas cortas" }, longerButton { "+ Mas largas" },
-                     deleteButton { "Borrar" }, undoButton { "Deshacer" }, redoButton { "Rehacer" }, fullLoopButton { "Repetir toda" };
+                     deleteButton { "Borrar" }, copyNotesButton { "Copiar" }, pasteNotesButton { "Pegar" }, undoButton { "Deshacer" }, redoButton { "Rehacer" }, fullLoopButton { "Repetir toda" };
     juce::Label selectionLabel;
     void updateEditButtons();
     juce::TooltipWindow tooltips { this, 600 };

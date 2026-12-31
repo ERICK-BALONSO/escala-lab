@@ -2,6 +2,12 @@
 
 Plugin VST3 para FL Studio (y otros DAW) que te ayuda a hacer melodías sin saber teoría musical.
 
+## Nuevo en 0.17
+- **Línea de tiempo** arriba del piano roll: se ve por dónde va la música. Un clic hace que Play empiece ahí; arrastrar marca la parte que se repite.
+- **Pausa y Play vuelven a empezar** desde el principio, desde la parte marcada o desde donde diste clic. ■ quita ese lugar.
+- **La nota nueva sale del tamaño de la última que tocaste.**
+- **Copiar y pegar** notas (botones, o Ctrl + C / X / V). Lo pegado queda seleccionado para moverlo junto; un clic en una parte vacía lo suelta. Si ya no cabe, la melodía crece (hasta 16 compases).
+
 ## Nuevo en 0.16
 - **Piano roll blanco mate**, con el nombre de la nota en cada tecla (Do C4, Do# C#4...).
 - **Mover, alargar y acortar** notas de todas las capas prendidas: una, varias (arrastra un cuadro en una parte vacía, o Ctrl + clic) o todas (*Seleccionar todas* / Ctrl + A). Se jalan de las orillas, o con los botones *Mas cortas* / *Mas largas*. Flechas = mover, Shift + flechas = largo u octava, Supr = borrar.

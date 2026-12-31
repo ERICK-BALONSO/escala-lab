@@ -304,12 +304,14 @@ void EscalaLabProcessor::setRhythm (const std::array<bool, 16>& r)
 
 void EscalaLabProcessor::setPreviewing (bool shouldPlay)
 {
+    if (shouldPlay && ! previewing.load()) resetPreview = true;   // después de una pausa, Play vuelve a empezar
     previewing = shouldPlay;
 }
 
 void EscalaLabProcessor::stopPreview()
 {
     previewing = false;
+    cue = -1.0;
     resetPreview = true;
     playheadSteps = -1.0;
 }
@@ -389,6 +391,14 @@ bool EscalaLabProcessor::getLoop (int lengthSteps, double& start, double& end) c
     start = part ? a : 0.0;
     end = part ? b : L;
     return part;
+}
+
+double EscalaLabProcessor::getStartStep (int lengthSteps) const
+{
+    double a, b;
+    getLoop (lengthSteps, a, b);
+    const double c = cue.load();
+    return c >= a && c < b ? c : a;
 }
 
 // Si editas mientras suena, una nota puede cambiar de lugar antes de apagarse: aquí se apaga para que no se quede pegada.
@@ -509,8 +519,7 @@ void EscalaLabProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     if (! playing && wasPlaying)
     {
         allNotesOff (generated, 0);
-        // en pausa la línea se queda donde iba (al darle Enter otra vez sigue desde ahí)
-        playheadSteps = (gotPattern && ! resetPreview.load() && previewPosSteps > 0.0) ? std::fmod (previewPosSteps, (double) juce::jmax (1, p.lengthSteps)) : -1.0;
+        playheadSteps = -1.0;   // la línea regresa a donde empieza Play
     }
 
     if (playing && gotPattern)
@@ -526,7 +535,9 @@ void EscalaLabProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         else
         {
             if (! auditioning.load()) getLoop (p.lengthSteps, loopFrom, loopTo);
-            from = resetPreview.exchange (false) ? loopFrom : previewPosSteps;
+            const bool restart = resetPreview.exchange (false);
+            from = ! restart ? previewPosSteps : auditioning.load() ? 0.0 : getStartStep (p.lengthSteps);
+            if (restart) allNotesOff (generated, 0);
             if (from < loopFrom || from >= loopTo) { allNotesOff (generated, 0); from = loopFrom; }
             const double inside = std::fmod (from - loopFrom + stepsThisBlock, loopTo - loopFrom);
             previewPosSteps = loopFrom + inside;
