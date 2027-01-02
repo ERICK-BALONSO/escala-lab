@@ -360,6 +360,7 @@ void SongPanel::layersFinished (LayerResult r)
     proc.applySongKey (proc.lastAnalysis);
     proc.applySongBpm (proc.lastAnalysis);
     proc.stopPreview();   // que Play empiece desde el inicio
+    proc.clearLoop();
     proc.setPattern (r.pattern);
     for (int i = 0; i < Pattern::numLayers; ++i) proc.setLayerOn (i, true);
     layersStatus.setText ("Listo (compases " + juce::String (r.startBar + 1) + "-" + juce::String (r.startBar + r.pattern.lengthSteps / 16) + "). "

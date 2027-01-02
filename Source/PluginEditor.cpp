@@ -248,9 +248,9 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
         addAndMakeVisible (b);
     }
 
-    playButton.setClickingTogglesState (true);
     playButton.setColour (juce::TextButton::buttonOnColourId, Theme::playhead);
-    playButton.onClick = [this] { proc.setPreviewing (playButton.getToggleState()); };
+    playButton.setTooltip ("Reproducir o pausar (barra espaciadora)");
+    playButton.onClick = [this] { proc.togglePreview(); };
 
     // ---- Estilo, BPM ----
     styleLabel (styleNameLabel, "Estilo");
@@ -289,11 +289,11 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     playWithHostToggle.setTooltip ("Encendido: la melodia suena (y manda MIDI) cuando le das Play en FL. Apagado: solo suena con la barra espaciadora.");
     addAndMakeVisible (playWithHostToggle);
     stopButton.setButtonText (juce::String::fromUTF8 ("\xe2\x96\xa0"));
-    stopButton.setTooltip ("Detener y regresar al inicio");
-    stopButton.onClick = [this] { proc.stopPreview(); };
-    clearButton.onClick = [this] { proc.clearPattern(); };
+    stopButton.setTooltip ("Detener y quitar el lugar que marcaste en la linea de tiempo");
+    stopButton.onClick = [this] { proc.stopPreview(); roll.repaint(); loopRuler.repaint(); };
+    clearButton.onClick = [this] { roll.clearMelody(); };
     saveButton.onClick = [this] { saveMidi(); };
-    for (auto* b : { &playButton, &stopButton, &clearButton, &saveButton }) addAndMakeVisible (b);
+    for (auto* b : std::initializer_list<juce::TextButton*> { &playButton, &stopButton, &clearButton, &saveButton }) addAndMakeVisible (b);
 
     styleLabel (barsLabel, "Compases");
     styleLabel (octaveLabel, "Octava");
@@ -324,8 +324,36 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     rollViewport.setViewedComponent (&roll, false);
     rollViewport.setScrollBarsShown (true, false);
     addAndMakeVisible (rollViewport);
+    loopRuler.setTooltip ("Repetir: jala las orillas verdes para escuchar solo esa parte (doble clic = toda). Tiempo: clic para que Play empiece ahi, o arrastra para marcar una parte.");
+    loopRuler.onChange = [this] { updateEditButtons(); };
+    addAndMakeVisible (loopRuler);
 
-    styleLabel (tipLabel, "Espacio = play/pausa  |  teclas 1-8 = variaciones  |  Clic = poner nota  |  arrastrar = mover  |  borde derecho = alargar  |  clic derecho o doble clic = borrar  |  suelta un .mid aqui para abrirlo", 12.0f);
+    selectAllButton.setTooltip ("Selecciona las notas de todas las capas prendidas (Ctrl + A). Para elegir solo algunas, arrastra un cuadro en una parte vacia.");
+    shorterButton.setTooltip ("Acorta las notas seleccionadas (Shift + flecha izquierda)");
+    longerButton.setTooltip ("Alarga las notas seleccionadas (Shift + flecha derecha)");
+    deleteButton.setTooltip ("Borra las notas seleccionadas (Supr)");
+    undoButton.setTooltip ("Regresa el ultimo cambio (Ctrl + Z)");
+    redoButton.setTooltip ("Vuelve a hacer el cambio (Ctrl + Y)");
+    fullLoopButton.setTooltip ("Quita la parte marcada y repite toda la melodia");
+    copyNotesButton.setTooltip ("Copia las notas seleccionadas (Ctrl + C)");
+    pasteNotesButton.setTooltip ("Pega las notas despues de las que copiaste y las deja seleccionadas para moverlas (Ctrl + V)");
+    copyNotesButton.onClick  = [this] { roll.copySelected(); };
+    pasteNotesButton.onClick = [this] { roll.paste(); };
+    selectAllButton.onClick = [this] { if (roll.getNumSelected() > 0) roll.deselect(); else roll.selectAll(); };
+    shorterButton.onClick   = [this] { roll.changeLength (-1.0); };
+    longerButton.onClick    = [this] { roll.changeLength (1.0); };
+    deleteButton.onClick    = [this] { roll.deleteSelected(); };
+    undoButton.onClick      = [this] { roll.undo(); };
+    redoButton.onClick      = [this] { roll.redo(); };
+    fullLoopButton.onClick  = [this] { proc.clearLoop(); loopRuler.repaint(); roll.repaint(); updateEditButtons(); };
+    for (auto* b : { &selectAllButton, &shorterButton, &longerButton, &copyNotesButton, &pasteNotesButton, &deleteButton, &undoButton, &redoButton }) addAndMakeVisible (b);
+    addChildComponent (fullLoopButton);
+    styleLabel (selectionLabel, "", 12.0f);
+    selectionLabel.setMinimumHorizontalScale (0.8f);
+    addAndMakeVisible (selectionLabel);
+    roll.onEditStateChanged = [this] { updateEditButtons(); };
+
+    styleLabel (tipLabel, "Espacio = play/pausa  |  teclas 1-8 = variaciones  |  clic = poner nota  |  arrastrar en vacio = seleccionar varias  |  orillas de la nota = alargar o acortar  |  clic derecho = borrar  |  suelta un .mid aqui para abrirlo", 12.0f);
     addAndMakeVisible (tipLabel);
 
     addChildComponent (notePanel);
@@ -406,8 +434,8 @@ EscalaLabEditor::EscalaLabEditor (EscalaLabProcessor& p)
     remixButton.onClick     = [this] { proc.remixSelected (MelodyGenerator::Remix::Variar); };
     newRhythmButton.onClick = [this] { proc.remixSelected (MelodyGenerator::Remix::Ritmo); };
     newNotesButton.onClick  = [this] { proc.remixSelected (MelodyGenerator::Remix::Notas); };
-    backButton.setButtonText (juce::String::fromUTF8 ("\xe2\x97\x80"));
-    forwardButton.setButtonText (juce::String::fromUTF8 ("\xe2\x96\xb6"));
+    backButton.setButtonText (juce::String::fromUTF8 ("\xe2\x86\x90"));
+    forwardButton.setButtonText (juce::String::fromUTF8 ("\xe2\x86\x92"));   // flechas y no triangulos: el triangulo es Play
     backButton.setTooltip ("Regresar a las 8 melodias de antes");
     forwardButton.setTooltip ("Volver a las 8 melodias siguientes");
     backButton.onClick    = [this] { proc.goBack(); };
@@ -644,7 +672,7 @@ void EscalaLabEditor::resized()
     x += 6;
     likeButton.setBounds (x, 140, 84, 42);        x += 86;
     dislikeButton.setBounds (x, 140, 102, 42);    x += 108;
-    playButton.setBounds (x, 140, 118, 42);       x += 120;
+    playButton.setBounds (x, 140, 72, 42);        x += 74;
     stopButton.setBounds (x, 140, 40, 42);        x += 44;
     clearButton.setBounds (x, 140, juce::jmin (84, w - 24 - x), 42);
 
@@ -688,8 +716,17 @@ void EscalaLabEditor::resized()
         btn->setBounds (rx - bw, 288, bw, 30);
         rx -= bw + 5;
     }
-    rollViewport.setBounds (12, 322, w - 24, h - 328 - bottom);
+    int ex = 12;
+    for (auto [btn, bw] : std::initializer_list<std::pair<juce::TextButton*, int>> { { &selectAllButton, 142 }, { &shorterButton, 104 }, { &longerButton, 104 }, { &copyNotesButton, 70 }, { &pasteNotesButton, 66 }, { &deleteButton, 70 }, { &undoButton, 84 }, { &redoButton, 78 } })
+    {
+        btn->setBounds (ex, 320, bw, 28);
+        ex += bw + 3;
+    }
+    fullLoopButton.setBounds (w - 14 - 110, 320, 110, 28);
+    selectionLabel.setBounds (ex + 6, 320, w - 14 - 116 - ex - 6, 28);
+    rollViewport.setBounds (12, 393, w - 24, h - 399 - bottom);
     roll.setSize (rollViewport.getMaximumVisibleWidth(), roll.getTotalHeight());
+    loopRuler.setBounds (12, 351, roll.getWidth(), 42);
 
     // ---- Abajo ----
     const int by = h - bottom + 8;
@@ -705,6 +742,23 @@ void EscalaLabEditor::resized()
     songPanel.setBounds (6, 50, w - 12, h - 56);   // el lector ocupa toda la pantalla
     voicePanel.setBounds (6, 50, w - 12, h - 56);
     if (splash != nullptr) splash->setBounds (getLocalBounds());
+}
+
+void EscalaLabEditor::updateEditButtons()
+{
+    const int n = roll.getNumSelected();
+    selectAllButton.setButtonText (n > 0 ? "Quitar seleccion" : "Seleccionar todas");
+    selectAllButton.setEnabled (n > 0 || roll.hasNotes());
+    for (auto* b : { &shorterButton, &longerButton, &deleteButton, &copyNotesButton }) b->setEnabled (n > 0);
+    pasteNotesButton.setEnabled (roll.canPaste());
+    undoButton.setEnabled (roll.canUndo());
+    redoButton.setEnabled (roll.canRedo());
+    selectionLabel.setText (n == 0 ? juce::String ("Arrastra un cuadro para elegir varias")
+                                   : n == 1 ? juce::String ("1 nota: arrastrala o usa las flechas")
+                                            : juce::String (n) + " notas: arrastra una y se mueven todas", juce::dontSendNotification);
+    double a, b;
+    fullLoopButton.setVisible (proc.getLoop (roll.getLengthSteps(), a, b));
+    loopRuler.repaint();   // el largo de la melodia pudo cambiar
 }
 
 void EscalaLabEditor::updateLayerButtons()
@@ -840,6 +894,7 @@ void EscalaLabEditor::loadMidiFile (const juce::File& f)
     proc.setParamValue ("root", (float) root);
     proc.setParamValue ("scale1", minor ? 1.0f : 0.0f);
     proc.setParamValue ("scale2", 0.0f);
+    proc.clearLoop();
     proc.setPattern (p);
     for (int i = 0; i < Pattern::numLayers; ++i) proc.setLayerOn (i, true);
     showSongPanel (false);
@@ -912,11 +967,13 @@ void EscalaLabEditor::timerCallback()
     if (v != lastPatternVersion)
     {
         lastPatternVersion = v;
-        roll.refreshFromProcessor();
+        const bool editedByHand = v == roll.getOwnVersion();
+        if (! editedByHand) roll.refreshFromProcessor();
         rhythmPad.repaint();
         updateVariationButtons();
         updateLikeButtons();
-        // si la melodía quedó fuera de la vista, centrarla
+        // si la melodía quedó fuera de la vista, centrarla (pero no mientras la editas: la vista no debe brincar)
+        if (! editedByHand)
         {
             const auto pat = proc.getPattern();
             if (! pat.notes.empty())
@@ -931,6 +988,10 @@ void EscalaLabEditor::timerCallback()
         updateLayerButtons();
     }
 
+    int layersOn = 0;
+    for (int i = 0; i < Pattern::numLayers; ++i) layersOn |= (proc.isLayerOn (i) ? 1 : 0) << i;
+    if (layersOn != lastLayersOn) { lastLayersOn = layersOn; roll.layersChanged(); }
+
     const auto m1 = proc.getScaleMask1(), m2 = proc.getScaleMask2();
     if (m1 != lastMask1 || m2 != lastMask2 || proc.getRoot() != lastRoot)
     {
@@ -939,18 +1000,16 @@ void EscalaLabEditor::timerCallback()
         roll.repaint();
     }
 
+    if (proc.getPlayheadSteps() != roll.getPlayhead()) loopRuler.repaint();
     roll.setPlayhead (proc.getPlayheadSteps());
     {
         const auto d = proc.getPattern().description;
         const auto text = d.isEmpty() ? juce::String() : "Variacion " + juce::String (proc.getSelectedVariation() + 1) + ":  " + d;
         if (descLabel.getText() != text) descLabel.setText (text, juce::dontSendNotification);
-        const juce::String playText = proc.isPreviewing() ? "Pausa (Espacio)" : "Play (Espacio)";
-        if (playButton.getButtonText() != playText) playButton.setButtonText (playText);
         const bool follow = proc.params.getRawParameterValue ("followHost")->load() > 0.5f;
         bpmSlider.setAlpha (follow ? 0.55f : 1.0f);
     }
-    if (playButton.getToggleState() != proc.isPreviewing())
-        playButton.setToggleState (proc.isPreviewing(), juce::dontSendNotification);
+    playButton.setPlaying (proc.isPreviewing());
 
     // La barra espaciadora también funciona dentro de FL (FL a veces se queda con la tecla):
     // si el mouse está sobre el plugin o el plugin tiene el foco, revisamos la tecla directamente.
@@ -998,9 +1057,12 @@ bool EscalaLabEditor::keyPressed (const juce::KeyPress& key)
     }
     if (key.getKeyCode() == juce::KeyPress::spaceKey)
     {
-        if (! isTypingInTextBox() && ! wasTyping) togglePlayFromKey();
+        // dejarla presionada no debe prender y apagar a cada rato
+        if (! isTypingInTextBox() && ! wasTyping && ! enterWasDown) togglePlayFromKey();
+        enterWasDown = true;
         return true;
     }
+    if (! voicePanel.isVisible() && ! songPanel.isVisible() && roll.handleKey (key)) return true;
     if (key.getKeyCode() >= '1' && key.getKeyCode() <= '8')
     {
         proc.selectVariation (key.getKeyCode() - '1');

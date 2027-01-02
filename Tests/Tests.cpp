@@ -216,12 +216,182 @@ int main (int argc, char** argv)
         std::unique_ptr<juce::AudioProcessorEditor> ed (q.createEditor());
         ed->setSize (a[1].getIntValue(), a[2].getIntValue());
         ed->setVisible (true);
+        if (a[4].isNotEmpty())   // con una parte marcada, notas seleccionadas y sonando
+            juce::Timer::callAfterDelay (200, [&]
+            {
+                q.setLoop (16.0, 40.0);
+                ed->keyPressed (juce::KeyPress ('a', juce::ModifierKeys::commandModifier, 0));
+                ed->keyPressed (juce::KeyPress (juce::KeyPress::spaceKey));
+                q.setRateAndBufferSizeDetails (44100.0, 512);
+                q.prepareToPlay (44100.0, 512);
+                juce::AudioBuffer<float> sound (2, 512);
+                for (int i = 0; i < 60; ++i) { juce::MidiBuffer mb; q.processBlock (sound, mb); }
+            });
         juce::Timer::callAfterDelay (500, [] { juce::MessageManager::getInstance()->stopDispatchLoop(); });
         juce::MessageManager::getInstance()->runDispatchLoop();
         const auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
         juce::File out (a[0]); out.deleteFile();
         juce::FileOutputStream os (out); juce::PNGImageFormat().writeImageToStream (img, os);
         return 0;
+    }
+
+    // Editar en el piano roll: con el mouse y con los botones
+    {
+        EscalaLabProcessor q;
+        Pattern base;
+        base.lengthSteps = 64;
+        base.notes = { { 60, 0, 2, 100 }, { 64, 8, 2, 100 }, { 67, 16, 4, 100 } };
+        base.bass = { { 40, 0, 4, 100 } };
+        q.setPattern (base);
+        PianoRoll roll (q);
+        roll.setSize (PianoRoll::keyWidth + 640, roll.getTotalHeight());   // 10 pixeles por paso
+        roll.refreshFromProcessor();
+        const auto left = juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier);
+        auto at = [&] (double step, int pitch) { return juce::Point<float> (roll.xForStep (step), roll.yForPitch (pitch) + 8.0f); };
+        auto ev = [&] (juce::Point<float> pos, juce::Point<float> down, juce::ModifierKeys m, int clicks, juce::Component& c)
+        {
+            const auto t = juce::Time::getCurrentTime();
+            return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), pos, m, 1.0f, 0, 0, 0, 0, &c, &c, t, down, t, clicks, pos != down);
+        };
+        auto gesture = [&] (juce::Component& c, juce::Point<float> a, juce::Point<float> b, juce::ModifierKeys m, int clicks = 1)
+        {
+            c.mouseDown (ev (a, a, m, clicks, c));
+            if (a != b) c.mouseDrag (ev (b, a, m, clicks, c));
+            c.mouseUp (ev (b, a, m, clicks, c));
+        };
+        auto note = [&] (int i) { return q.getPattern().notes[(size_t) i]; };
+
+        gesture (roll, at (1, 60), at (4, 62), left);
+        check (note (0).start == 3 && note (0).pitch == 62 && note (1).start == 8, "piano roll: mover una sola nota");
+        gesture (roll, at (4.9, 62), at (7.9, 62), left);
+        check (note (0).length == 5 && note (0).start == 3, "piano roll: alargar desde la orilla derecha");
+        gesture (roll, at (7.9, 62), at (4.9, 62), left);
+        check (note (0).length == 2, "piano roll: acortar desde la orilla derecha");
+        gesture (roll, at (16.2, 67), at (18.2, 67), left);
+        check (note (2).start == 18 && note (2).length == 2, "piano roll: acortar desde la orilla izquierda");
+        roll.undo(); roll.undo(); roll.undo(); roll.undo();
+        check (note (0).start == 0 && note (0).pitch == 60 && note (0).length == 2 && note (2).start == 16 && ! roll.canUndo(), "piano roll: deshacer todo");
+
+        roll.deselect();
+        gesture (roll, at (12, 70), at (6, 62), left);
+        check (roll.getNumSelected() == 1, "piano roll: el cuadro elige solo las notas que toca");
+        gesture (roll, at (20, 70), at (6, 62), left);
+        check (roll.getNumSelected() == 2, "piano roll: el cuadro elige varias");
+        gesture (roll, at (9, 64), at (11, 65), left);
+        check (note (0).start == 0 && note (1).start == 10 && note (1).pitch == 65 && note (2).start == 18 && note (2).pitch == 68, "piano roll: mover varias juntas");
+        gesture (roll, at (11.9, 65), at (13.9, 65), left);
+        check (note (0).length == 2 && note (1).length == 4 && note (2).length == 6, "piano roll: alargar varias juntas");
+
+        roll.selectAll();
+        check (roll.getNumSelected() == 4, "piano roll: seleccionar todas, con el bajo");
+        roll.nudge (-5, 0);
+        check (note (1).start == 10, "piano roll: en la orilla el grupo se detiene sin deformarse");
+        roll.nudge (1000, 0);
+        check (note (2).start + note (2).length == 64 && note (0).start == 40 && q.getPattern().bass[0].start == 40, "piano roll: todas juntas hasta el final");
+        q.setLayerOn (2, false); roll.layersChanged();
+        check (roll.getNumSelected() == 3, "piano roll: apagar una capa la quita de la seleccion");
+        q.setLayerOn (2, true);
+        roll.changeLength (-1);
+        check (note (1).length == 3, "piano roll: boton mas cortas");
+        roll.deleteSelected();
+        check (q.getPattern().notes.empty() && q.getPattern().bass.size() == 1, "piano roll: borrar la seleccion");
+        roll.undo();
+        check (q.getPattern().notes.size() == 3, "piano roll: deshacer el borrado");
+
+        gesture (roll, at (5.5, 72), at (5.5, 72), left);
+        check (q.getPattern().notes.size() == 4 && note (3).start == 5 && note (3).pitch == 72, "piano roll: un clic pone una nota");
+        gesture (roll, at (5.5, 72), at (5.5, 72), left, 2);
+        check (q.getPattern().notes.size() == 4, "piano roll: el doble clic no borra la nota recien puesta");
+        gesture (roll, at (5.5, 72), at (5.5, 72), juce::ModifierKeys (juce::ModifierKeys::rightButtonModifier));
+        check (q.getPattern().notes.size() == 3, "piano roll: clic derecho borra");
+
+        // La nota nueva copia el tamaño de la última tocada
+        {
+            q.setPattern (base); roll.refreshFromProcessor();
+            gesture (roll, at (17, 67), at (17, 67), left);             // tocar la nota de 4 pasos
+            gesture (roll, at (30.5, 70), at (30.5, 70), left);         // y poner otra, con un solo clic
+            check (q.getPattern().notes.size() == 4 && note (3).start == 30 && note (3).length == 4, "piano roll: la nota nueva sale del tamano de la ultima tocada");
+            gesture (roll, at (33.9, 70), at (36.9, 70), left);
+            gesture (roll, at (40.5, 70), at (40.5, 70), left);
+            check (note (4).length == 7, "piano roll: tambien si la acabas de alargar");
+        }
+        // Copiar y pegar
+        {
+            q.setPattern (base); roll.refreshFromProcessor();
+            gesture (roll, at (12, 70), at (0.5, 59), left);
+            check (roll.getNumSelected() == 2, "copiar: dos notas elegidas");
+            roll.copySelected();
+            roll.paste();
+            check (q.getPattern().notes.size() == 5 && note (3).start == 12 && note (4).start == 20 && note (4).pitch == 64 && roll.getNumSelected() == 2, "pegar: caen a ritmo despues de lo copiado y quedan seleccionadas");
+            gesture (roll, at (13, 60), at (15, 62), left);
+            gesture (roll, at (15, 62), at (16, 62), left);
+            check (note (3).start == 15 && note (4).start == 23 && note (4).pitch == 66 && note (0).start == 0 && roll.getNumSelected() == 2, "pegar: se mueven juntas las veces que quieras");
+            gesture (roll, at (50, 80), at (50, 80), left);
+            check (roll.getNumSelected() == 0 && q.getPattern().notes.size() == 5, "un clic en vacio suelta la seleccion y no agrega nada");
+            q.setPattern (base); roll.refreshFromProcessor();
+            roll.selectAll(); roll.nudge (100, 0); roll.copySelected(); roll.paste();
+            check (q.getPattern().lengthSteps == 96 && q.getPattern().bass.size() == 2, "pegar al final alarga la melodia");
+            roll.undo();
+            check (q.getPattern().lengthSteps == 64 && q.getPattern().bass.size() == 1, "deshacer el pegado regresa el largo");
+        }
+
+        // Barra de inicio a fin
+        LoopRuler ruler (q, roll);
+        ruler.setSize (roll.getWidth(), 42);
+        double a, b;
+        check (! q.getLoop (64, a, b) && a == 0 && b == 64, "barra de repetir: al inicio repite toda");
+        gesture (ruler, { roll.xForStep (64) - 2, 10 }, { roll.xForStep (32) - 2, 10 }, left);
+        gesture (ruler, { roll.xForStep (0) + 2, 10 }, { roll.xForStep (16) + 2, 10 }, left);
+        check (q.getLoop (64, a, b) && a == 16 && b == 32, "barra de repetir: se jalan las dos orillas");
+
+        q.setPattern (base);
+        q.setRateAndBufferSizeDetails (44100.0, 512);
+        q.prepareToPlay (44100.0, 512);
+        q.setParamValue ("followHost", 0.0f);
+        q.setParamValue ("bpm", 120.0f);
+        juce::AudioBuffer<float> sound (2, 512);
+        std::set<int> heard;
+        int on = 0, off = 0;
+        double lo = 1e9, hi = -1;
+        auto run = [&] (int blocks)
+        {
+            for (int i = 0; i < blocks; ++i)
+            {
+                juce::MidiBuffer mb;
+                q.processBlock (sound, mb);
+                for (auto meta : mb) { const auto m = meta.getMessage(); if (m.isNoteOn()) { ++on; heard.insert (m.getNoteNumber()); } off += m.isNoteOff(); }
+                if (q.isPreviewing()) { lo = juce::jmin (lo, q.getPlayheadSteps()); hi = juce::jmax (hi, q.getPlayheadSteps()); }
+            }
+        };
+        q.stopPreview();
+        q.setPreviewing (true);
+        run (43 * 8 * 2);   // 8 s: 4 vueltas de 2 s
+        std::cout << "     vueltas: " << on << ", notas distintas: " << heard.size() << ", de " << lo << " a " << hi << "\n";
+        check (heard == std::set<int> { 67 } && on >= 4 && on <= 5 && lo >= 16 && hi < 32, "repetir solo una parte: suena solo lo marcado, en vuelta");
+        // pausar y volver a dar Play empieza otra vez en lo marcado
+        run (30); q.setPreviewing (false); run (2); q.setPreviewing (true); run (1);
+        check (q.getPlayheadSteps() == 16, "pausa y Play regresa al principio de lo marcado");
+        // línea de tiempo: un clic dentro cambia de dónde empieza; un clic fuera quita la parte marcada
+        auto clickTime = [&] (double step) { gesture (ruler, { roll.xForStep (step), 30 }, { roll.xForStep (step), 30 }, left); };
+        clickTime (24.3); run (1);
+        check (q.getPlayheadSteps() == 24 && q.getLoop (64, a, b), "linea de tiempo: brinca a donde das clic");
+        run (20); q.setPreviewing (false); run (1); q.setPreviewing (true); run (1);
+        check (q.getPlayheadSteps() == 24, "linea de tiempo: Play vuelve a ese lugar");
+        clickTime (48); run (1);
+        check (q.getPlayheadSteps() == 48 && ! q.getLoop (64, a, b), "linea de tiempo: clic fuera de la parte marcada");
+        gesture (ruler, { roll.xForStep (16), 30 }, { roll.xForStep (32), 30 }, left);
+        check (q.getLoop (64, a, b) && a == 16 && b == 32 && q.getStartStep (64) == 16, "linea de tiempo: arrastrar marca la parte que se repite");
+        // editar mientras suena no deja notas pegadas
+        for (int i = 0; i < 40; ++i) { roll.refreshFromProcessor(); roll.selectAll(); roll.nudge (i % 2 ? -3 : 3, i % 2 ? -1 : 1); run (7); if (i == 20) q.setLoop (0, 4); }
+        q.setPreviewing (false);
+        run (2);
+        std::cout << "     prendidas " << on << ", apagadas " << off << "\n";
+        check (on > 8 && on == off, "editar mientras suena no deja notas pegadas");
+        juce::MemoryBlock saved;
+        q.getStateInformation (saved);
+        EscalaLabProcessor q2;
+        q2.setStateInformation (saved.getData(), (int) saved.getSize());
+        check (q2.getLoop (64, a, b) && a == 0 && b == 4, "la parte marcada se guarda con el proyecto");
     }
 
     // Dos escalas combinadas
